@@ -1,0 +1,60 @@
+# 阶段3: 精细调优 - 最大化整体性能
+# 目标: 验证准确率 55-58%，malignant召回率 35%+
+defaults:
+  - _self_
+  - baseconfig
+  - data: Cls/BUSI
+  - model: Cls/vit
+  - train: null
+
+mode: train
+task: Cls
+task_name: finetune/${experiment.task}/${experiment.data.name}/${experiment.model.model_name}/${experiment.tag}
+
+train:
+  epochs: 50
+  base_lr: 5e-5              # 降低学习率，精细调整
+  lr: 5e-5
+  tag: phase3_fine_tuning
+  layer_decay: 0.65
+  warmup_epochs: 10
+  warmup_lr: 1e-6
+  min_lr: 1e-6
+  weight_decay: 0.01
+  accumulation_steps: 1
+  
+  # 🎯 阶段3: 精细平衡的Alpha权重
+  use_focal_loss: true
+  focal_gamma: 2.5           # 提高gamma，关注难例
+  label_smoothing: 0.1
+  alpha_strategy: "fine_tuned"  # 精细调优策略
+  
+  # 早停参数
+  early_stop_patience: 30    # 充分训练
+  val_freq: 1
+  
+  # 从阶段2加载 (需要手动修改路径)
+  resume_from: null  # 在运行前手动修改为阶段2最佳checkpoint路径
+  
+  lr_scheduler:
+    name: cosine
+    decay_epochs: 50
+    multisteps: []
+  optimizer:
+    name: adamw
+    eps: 1.0e-8
+    betas: [0.9, 0.999]
+
+# 数据配置
+data:
+  use_weighted_sampler: true
+  augmentation_level: "full"  # 完全数据增强
+
+L:
+  accelerator: cuda
+  strategy: auto
+  devices: [0]
+  num_nodes: 1
+  precision: "32"
+  use_distributed_sampler: false
+

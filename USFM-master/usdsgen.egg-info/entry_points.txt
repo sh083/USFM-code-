@@ -1,0 +1,2 @@
+[console_scripts]
+usdsgen = usdsgen.main:main

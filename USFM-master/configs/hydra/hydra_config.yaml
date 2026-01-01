@@ -1,0 +1,10 @@
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/outputs  # Use runtime directory for output.
+  job:
+    name: "my_job"  # Custom name for the job.
+    logging:
+      level: INFO  # Set the default logging level.
+  sweep:
+    dir: ${hydra:runtime.cwd}/sweeps  # Output directory for hyperparameter sweeps.
+

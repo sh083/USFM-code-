@@ -1,0 +1,57 @@
+# 阶段1: 基础稳定训练 - 均衡三类，避免初期崩溃
+# 目标: 验证准确率 42-45%，三类召回率均衡
+defaults:
+  - _self_
+  - baseconfig
+  - data: Cls/BUSI
+  - model: Cls/vit
+  - train: null
+
+mode: train
+task: Cls
+task_name: finetune/${experiment.task}/${experiment.data.name}/${experiment.model.model_name}/${experiment.tag}
+
+train:
+  epochs: 30
+  base_lr: 5e-5              # 降低学习率，稳定学习
+  lr: 5e-5
+  tag: phase1_warmup
+  layer_decay: 0.65
+  warmup_epochs: 5           # 缩短warmup
+  warmup_lr: 1e-6
+  min_lr: 1e-6
+  weight_decay: 0.02         # 稍高weight decay防止过拟合
+  accumulation_steps: 1
+  
+  # 🎯 阶段1: 均衡化Alpha权重
+  use_focal_loss: true
+  focal_gamma: 1.5           # 降低gamma，减少训练难度
+  label_smoothing: 0.1
+  alpha_strategy: "balanced" # 使用均衡策略
+  
+  # 早停参数
+  early_stop_patience: 20
+  val_freq: 1
+  
+  lr_scheduler:
+    name: cosine
+    decay_epochs: 30
+    multisteps: []
+  optimizer:
+    name: adamw
+    eps: 1.0e-8
+    betas: [0.9, 0.999]
+
+# 数据配置
+data:
+  use_weighted_sampler: true
+  augmentation_level: "light"  # 轻度数据增强
+
+L:
+  accelerator: cuda
+  strategy: auto
+  devices: [0]
+  num_nodes: 1
+  precision: "32"
+  use_distributed_sampler: false
+

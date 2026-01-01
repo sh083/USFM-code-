@@ -1,0 +1,104 @@
+/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/mmengine/optim/optimizer/zero_optimizer.py:11: DeprecationWarning: `TorchScript` support for functional optimizers is deprecated and will be removed in a future PyTorch release. Consider using the `torch.compile` optimizer instead.
+  from torch.distributed.optim import \
+/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/timm/models/layers/__init__.py:48: FutureWarning: Importing from timm.models.layers is deprecated, please import via timm.layers
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.layers", FutureWarning)
+INFO: Using 16-bit Automatic Mixed Precision (AMP)
+[Fabric Debug] accelerator=cuda, precision=16-mixed, devices=[0], has_cuda=True
+[2025-10-24 23:53:54,313][lightning.pytorch.utilities.rank_zero][INFO] - Using 16-bit Automatic Mixed Precision (AMP)
+INFO: You are using a CUDA device ('NVIDIA GeForce RTX 3080 Ti') that has Tensor Cores. To properly utilize them, you should set `torch.set_float32_matmul_precision('medium' | 'high')` which will trade-off precision for performance. For more details, read https://pytorch.org/docs/stable/generated/torch.set_float32_matmul_precision.html#torch.set_float32_matmul_precision
+[2025-10-24 23:53:54,384][lightning.pytorch.utilities.rank_zero][INFO] - You are using a CUDA device ('NVIDIA GeForce RTX 3080 Ti') that has Tensor Cores. To properly utilize them, you should set `torch.set_float32_matmul_precision('medium' | 'high')` which will trade-off precision for performance. For more details, read https://pytorch.org/docs/stable/generated/torch.set_float32_matmul_precision.html#torch.set_float32_matmul_precision
+INFO: Seed set to 42
+[2025-10-24 23:53:54,384][lightning.fabric.utilities.seed][INFO] - Seed set to 42
+[2025-10-24 23:53:54 finetune/Cls/BUSI/vit/default](datasets.py 63): INFO Build [Cls] dataset: train images = 784, val images = 784, test images = 784
+[2025-10-24 23:53:54 finetune/Cls/BUSI/vit/default](make_dataloader.py 15): INFO Finally build dataset: train images = 784, val images = 784, test images = 784
+DEBUG: After make_dataloader, does train_loader exist? True
+[2025-10-24 23:53:55 finetune/Cls/BUSI/vit/default](basetrainer.py 159): INFO Creating model:vit/{'type': 'vit', 'num_classes': 3, 'backbone': {'pretrained': None, 'name': 'vit-b', 'in_chans': 3, 'patch_size': 16, 'embed_dim': 768, 'depth': 12, 'num_heads': 12, 'mlp_ratio': 4, 'qkv_bias': True, 'attn_drop_rate': 0.0, 'drop_path_rate': 0.1, 'init_values': 0.1, 'use_abs_pos_emb': False, 'use_rel_pos_bias': True, 'use_shared_rel_pos_bias': False, 'use_mean_pooling': True}} for task: Cls
+[2025-10-24 23:53:55 finetune/Cls/BUSI/vit/default](basetrainer.py 162): INFO number of params: 85773315
+[2025-10-24 23:53:55 finetune/Cls/BUSI/vit/default](optimizer.py 8): INFO >>>>>>>>>> Build Optimizer for model vit <<<<<<<<<<
+[2025-10-24 23:53:55 finetune/Cls/BUSI/vit/default](optimizer.py 27): INFO No weight decay: {'cls_token', 'pos_embed'}
+DEBUG: The length of train_loader is: 98
+DEBUG: Final learning rate used: 0.0003
+[2025-10-24 23:53:55 finetune/Cls/BUSI/vit/default](cls_trainer.py 37): INFO num of classes: 3
+[2025-10-24 23:53:55 finetune/Cls/BUSI/vit/default](cls_trainer.py 38): INFO class_to_index: {'benign': 0, 'malignant': 1, 'normal': 2}
+[2025-10-24 23:53:55 finetune/Cls/BUSI/vit/default](cls_trainer.py 44): INFO Start fiting
+[2025-10-24 23:53:55 finetune/Cls/BUSI/vit/default](file_manager.py 35): INFO All checkpoints founded in /home/guozhong/mydirectory/USFM-master/outputs/2025-10-24: []
+[2025-10-24 23:53:55 finetune/Cls/BUSI/vit/default](basetrainer.py 221): INFO no checkpoint found in /home/guozhong/mydirectory/USFM-master/outputs/2025-10-24, ignoring auto resume
+[2025-10-24 23:53:55 finetune/Cls/BUSI/vit/default](basetrainer.py 228): INFO No model resume file, can't resume
+[2025-10-24 23:53:59 finetune/Cls/BUSI/vit/default](cls_trainer.py 160): INFO Train: [0/200]	eta 0:00:00 lr 0.000300	time 0.0303 (0.0375)	loss 1.0986 (1.0986)	acc 0.348248	grad_norm 0.0000 (0.0000)	mem 1648MB
+[2025-10-24 23:53:59 finetune/Cls/BUSI/vit/default](cls_trainer.py 170): INFO EPOCH 0 training takes 0:00:03
+[2025-10-24 23:54:02 finetune/Cls/BUSI/vit/default](cls_trainer.py 228): INFO time 0.0303 (0.0327)	loss 1.0985 (1.0986)	acc 0.348248	mem 1648MB
+[2025-10-24 23:54:02 finetune/Cls/BUSI/vit/default](cls_trainer.py 74): INFO Max accuracy: 0.348
+[2025-10-24 23:54:02 finetune/Cls/BUSI/vit/default](cls_trainer.py 75): INFO Accuracy of the network on the test images: 0.348
+[2025-10-24 23:54:04 finetune/Cls/BUSI/vit/default](cls_trainer.py 87): INFO Training time 0:00:08
+[2025-10-24 23:54:07 finetune/Cls/BUSI/vit/default](cls_trainer.py 160): INFO Train: [1/200]	eta 0:00:00 lr 0.000300	time 0.0298 (0.0343)	loss 1.0986 (1.0986)	acc 0.348248	grad_norm 0.0000 (0.0000)	mem 1648MB
+[2025-10-24 23:54:07 finetune/Cls/BUSI/vit/default](cls_trainer.py 170): INFO EPOCH 1 training takes 0:00:03
+[2025-10-24 23:54:10 finetune/Cls/BUSI/vit/default](cls_trainer.py 228): INFO time 0.0305 (0.0328)	loss 1.0985 (1.0986)	acc 0.348248	mem 1648MB
+[2025-10-24 23:54:10 finetune/Cls/BUSI/vit/default](cls_trainer.py 87): INFO Training time 0:00:15
+[2025-10-24 23:54:14 finetune/Cls/BUSI/vit/default](cls_trainer.py 160): INFO Train: [2/200]	eta 0:00:00 lr 0.000300	time 0.0302 (0.0340)	loss 1.0986 (1.0986)	acc 0.348248	grad_norm 0.0000 (0.0000)	mem 1648MB
+[2025-10-24 23:54:14 finetune/Cls/BUSI/vit/default](cls_trainer.py 170): INFO EPOCH 2 training takes 0:00:03
+[2025-10-24 23:54:17 finetune/Cls/BUSI/vit/default](cls_trainer.py 228): INFO time 0.0303 (0.0328)	loss 1.0985 (1.0986)	acc 0.348248	mem 1648MB
+[2025-10-24 23:54:17 finetune/Cls/BUSI/vit/default](cls_trainer.py 87): INFO Training time 0:00:21
+[2025-10-24 23:54:21 finetune/Cls/BUSI/vit/default](cls_trainer.py 160): INFO Train: [3/200]	eta 0:00:00 lr 0.000300	time 0.0301 (0.0342)	loss 1.0986 (1.0986)	acc 0.348248	grad_norm 0.0000 (0.0000)	mem 1648MB
+[2025-10-24 23:54:21 finetune/Cls/BUSI/vit/default](cls_trainer.py 170): INFO EPOCH 3 training takes 0:00:03
+Exception in thread Thread-1:
+Traceback (most recent call last):
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/threading.py", line 980, in _bootstrap_inner
+    self.run()
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/tensorboard/summary/writer/event_file_writer.py", line 244, in run
+    self._run()
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/tensorboard/summary/writer/event_file_writer.py", line 275, in _run
+    self._record_writer.write(data)
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/tensorboard/summary/writer/record_writer.py", line 40, in write
+    self._writer.write(header + header_crc + data + footer_crc)
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/tensorboard/compat/tensorflow_stub/io/gfile.py", line 775, in write
+    self.fs.append(self.filename, file_content, self.binary_mode)
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/tensorboard/compat/tensorflow_stub/io/gfile.py", line 167, in append
+    self._write(filename, file_content, "ab" if binary_mode else "a")
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/tensorboard/compat/tensorflow_stub/io/gfile.py", line 171, in _write
+    with io.open(filename, mode, encoding=encoding) as f:
+FileNotFoundError: [Errno 2] No such file or directory: b'/home/guozhong/mydirectory/USFM-master/outputs/2025-10-24/23-53-48/outputs/logs/version_0/events.out.tfevents.1761321234.hc-T640.46032.0'
+[2025-10-24 23:54:29 finetune/Cls/BUSI/vit/default](cls_trainer.py 228): INFO time 0.0306 (0.0331)	loss 1.0985 (1.0986)	acc 0.348248	mem 1648MB
+Error executing job with overrides: ['experiment=task/BUSI_finetune', 'experiment.train.lr=0.001', 'experiment.train.warmup_epochs=0']
+Traceback (most recent call last):
+  File "/home/guozhong/mydirectory/USFM-master/main.py", line 18, in main
+    trainer.fit()
+  File "/home/guozhong/mydirectory/USFM-master/usdsgen/trainer/cls_trainer.py", line 68, in fit
+    val_acc, _, val_loss, loginfo = self.validate(self.val_loader)
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/torch/utils/_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+  File "/home/guozhong/mydirectory/USFM-master/usdsgen/trainer/cls_trainer.py", line 242, in validate
+    self.writer.add_text(
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/torch/utils/tensorboard/writer.py", line 816, in add_text
+    self._get_file_writer().add_summary(
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/torch/utils/tensorboard/writer.py", line 115, in add_summary
+    self.add_event(event, global_step, walltime)
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/torch/utils/tensorboard/writer.py", line 99, in add_event
+    self.event_writer.add_event(event)
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/tensorboard/summary/writer/event_file_writer.py", line 117, in add_event
+    self._async_writer.write(event.SerializeToString())
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/tensorboard/summary/writer/event_file_writer.py", line 171, in write
+    self._check_worker_status()
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/tensorboard/summary/writer/event_file_writer.py", line 212, in _check_worker_status
+    raise exception
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/threading.py", line 980, in _bootstrap_inner
+    self.run()
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/tensorboard/summary/writer/event_file_writer.py", line 244, in run
+    self._run()
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/tensorboard/summary/writer/event_file_writer.py", line 275, in _run
+    self._record_writer.write(data)
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/tensorboard/summary/writer/record_writer.py", line 40, in write
+    self._writer.write(header + header_crc + data + footer_crc)
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/tensorboard/compat/tensorflow_stub/io/gfile.py", line 775, in write
+    self.fs.append(self.filename, file_content, self.binary_mode)
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/tensorboard/compat/tensorflow_stub/io/gfile.py", line 167, in append
+    self._write(filename, file_content, "ab" if binary_mode else "a")
+  File "/home/guozhong/miniconda3/envs/USFM/lib/python3.9/site-packages/tensorboard/compat/tensorflow_stub/io/gfile.py", line 171, in _write
+    with io.open(filename, mode, encoding=encoding) as f:
+FileNotFoundError: [Errno 2] No such file or directory: b'/home/guozhong/mydirectory/USFM-master/outputs/2025-10-24/23-53-48/outputs/logs/version_0/events.out.tfevents.1761321234.hc-T640.46032.0'
+
+Set the environment variable HYDRA_FULL_ERROR=1 for a complete stack trace.
+LexerNoViableAltException:  
+                           ^
+See https://hydra.cc/docs/1.2/advanced/override_grammar/basic for details
+
+Set the environment variable HYDRA_FULL_ERROR=1 for a complete stack trace.

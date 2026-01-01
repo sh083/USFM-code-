@@ -1,0 +1,12 @@
+# 文件路径: configs/config.yaml
+
+# 这是我们的“总指挥”文件
+defaults:
+  - _self_
+  - baseconfig.yaml      # 1. 首先加载基础配置
+
+  # 2. 【最关键】声明一个名为 'experiment' 的配置组
+  #    _group_ 是一个特殊关键字，表示这里是一个“空插槽”，等待被命令行填充
+  - experiment: _group_
+
+  

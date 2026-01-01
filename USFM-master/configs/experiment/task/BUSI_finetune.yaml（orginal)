@@ -1,0 +1,65 @@
+# 文件路径: configs/experiment/task/BUSI_finetune.yaml
+# 这是包含所有修正的最终、完整、绝对正确的版本
+
+defaults:
+  - _self_
+  - baseconfig
+  - data: Cls/BUSI
+  - model: Cls/vit
+  - train: null
+
+mode: train    # 👈 在这里加上这一行
+
+task: Cls
+
+# 模型配置
+model:
+  model_type: FM
+  model_name: vit
+  
+  # 【重要】使用绝对路径引用变量，彻底解决歧义
+  num_classes: ${experiment.data.num_classes}
+  img_size: ${experiment.data.img_size}
+
+  model_cfg:
+    type: vit
+    pretrained: /home/guozhong/mydirectory/USFM-master/assets/FMweight/USFM_latest.pth
+    backbone:
+      pretrained: /home/guozhong/mydirectory/USFM-master/assets/FMweight/USFM_latest.pth
+    name: vit-b
+    patch_size: 16
+    embed_dim: 768
+    depth: 12
+    num_heads: 12
+    mlp_ratio: 4.0
+    qkv_bias: true
+
+# 训练参数
+train:
+  epochs: 100
+  base_lr: 1.25e-4
+  tag: BUSI_Cls_finetune
+  warmup_epochs: 20
+  warmup_lr: 5e-7
+  min_lr: 0
+  weight_decay: 0.05
+  accumulation_steps: 1
+  label_smoothing: 0.1
+  lr_scheduler:
+    name: cosine
+    decay_epochs: 30
+    decay_rate: 0.1
+    multisteps: []
+  optimizer:
+    name: adamw
+    eps: 1.0e-8
+    betas: [0.9, 0.999]
+
+# 设备配置
+L:
+  accelerator: cuda
+  strategy: auto
+  devices: [0]
+  num_nodes: 1
+  precision: "16-mixed"
+  use_distributed_sampler: false

@@ -1,0 +1,40 @@
+# 文件路径: configs/experiment/task/BUSI_finetune.yaml
+defaults:
+  - _self_
+  - baseconfig
+  - data: Cls/BUSI
+  - model: Cls/vit
+  - train: null
+
+mode: train
+task: Cls
+task_name: finetune/${experiment.task}/${experiment.data.name}/${experiment.model.model_name}/${experiment.tag}
+
+train:
+  epochs: 100
+  base_lr: 2e-4         # ✅ 提高学习率确保模型尽快离开塌缩点
+  lr: 2e-4              # ✅ 提高学习率确保模型尽快离开塌缩点
+  tag: BUSI_Cls_finetune
+  layer_decay: 0.75
+  warmup_epochs: 1      # ✅ 缩短暖启动避免长期低学习率
+  warmup_lr: 1e-6       # ✅ 降低warmup学习率
+  min_lr: 1e-6          # ✅ 设置最小学习率
+  weight_decay: 0.05
+  accumulation_steps: 1
+  label_smoothing: 0.1
+  lr_scheduler:
+    name: cosine
+    decay_epochs: 100
+    multisteps: []
+  optimizer:
+    name: adamw
+    eps: 1.0e-8
+    betas: [0.9, 0.999]
+
+L:
+  accelerator: cuda
+  strategy: auto
+  devices: [0]
+  num_nodes: 1
+  precision: "16-mixed"
+  use_distributed_sampler: false

@@ -1,0 +1,60 @@
+# === 核心数据文件夹 (必须与左侧文件夹名完全一致) ===
+# 注意：你的文件夹叫 datasets (复数)
+datasets/
+data/
+assets/
+FMweight/
+
+# === 输出和日志 ===
+outputs/
+logs/
+img/
+
+# === Python 缓存 ===
+__pycache__/
+*.pyc
+
+# === 模型权重 ===
+*.pth
+*.pt
+*.ckpt
+
+# === Jupyter Notebook ===
+.ipynb_checkpoints/
+# 如果不想提交任何 notebook，把下面这就话前面的 # 去掉
+# *.ipynb
+
+# === 日志文件 ===
+*.log
+
+# === 补充忽略 ===
+# 忽略整个 checkpoints 文件夹
+checkpoints/
+
+# 忽略 usdsgen 文件夹（如果是生成的）
+usdsgen/
+
+# 忽略工具文件夹（如果不需要提交）
+tools/
+
+# 忽略所有以 = 开头的奇怪文件（你在截图里有 =1.0.0 这种文件）
+=*
+
+# === 补充忽略（盲猜是这些家伙） ===
+
+# 1. 检查点文件夹 (通常包含大量模型中间文件)
+checkpoints/
+
+# 2. 生成工具或库文件夹
+usdsgen/
+useful_modules/
+
+# 3. 奇怪的系统文件 (看你截图里有 =1.0.0 这种文件)
+=*
+
+# 4. 如果你有 wandb (机器学习日志)，这个也会产生巨多文件
+wandb/
+
+# 5. 任何以点开头的隐藏文件夹
+.*/
+!/.gitignore

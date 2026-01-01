@@ -1,0 +1,662 @@
+RuntimeError: operator torchvision::nms does not exist
+(usfm_env) guozhong@hc-T640:~/mydirectory/USFM-master$ nvidia-smi
+Sun Aug  3 22:25:57 2025       
++---------------------------------------------------------------------------------------+
+| NVIDIA-SMI 535.247.01             Driver Version: 535.247.01   CUDA Version: 12.2     |
+|-----------------------------------------+----------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id        Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |         Memory-Usage | GPU-Util  Compute M. |
+|                                         |                      |               MIG M. |
+|=========================================+======================+======================|
+|   0  NVIDIA GeForce RTX 3080 Ti     Off | 00000000:3B:00.0 Off |                  N/A |
+| 30%   29C    P8              35W / 350W |     46MiB / 12288MiB |      0%      Default |
+|                                         |                      |                  N/A |
++-----------------------------------------+----------------------+----------------------+
+|   1  NVIDIA GeForce RTX 3080 Ti     Off | 00000000:5E:00.0 Off |                  N/A |
+| 30%   28C    P8              31W / 350W |     46MiB / 12288MiB |      0%      Default |
+|                                         |                      |                  N/A |
++-----------------------------------------+----------------------+----------------------+
+|   2  NVIDIA GeForce RTX 3080 Ti     Off | 00000000:B1:00.0 Off |                  N/A |
+| 30%   30C    P8              29W / 350W |     46MiB / 12288MiB |      0%      Default |
+|                                         |                      |                  N/A |
++-----------------------------------------+----------------------+----------------------+
+|   3  NVIDIA GeForce RTX 3080 Ti     Off | 00000000:D9:00.0 Off |                  N/A |
+| 30%   30C    P8              26W / 350W |     46MiB / 12288MiB |      0%      Default |
+|                                         |                      |                  N/A |
++-----------------------------------------+----------------------+----------------------+
+                                                                                         
++---------------------------------------------------------------------------------------+
+| Processes:                                                                            |
+|  GPU   GI   CI        PID   Type   Process name                            GPU Memory |
+|        ID   ID                                                             Usage      |
+|=======================================================================================|
+|    0   N/A  N/A      2857      G   /usr/lib/xorg/Xorg                            4MiB |
+|    0   N/A  N/A     79660      G   /usr/lib/xorg/Xorg                            4MiB |
+|    0   N/A  N/A    135059      G   /usr/lib/xorg/Xorg                            4MiB |
+|    0   N/A  N/A    140008      G   /usr/lib/xorg/Xorg                            4MiB |
+|    0   N/A  N/A    142020      G   /usr/lib/xorg/Xorg                            4MiB |
+|    0   N/A  N/A    145172      G   /usr/lib/xorg/Xorg                            4MiB |
+|    1   N/A  N/A      2857      G   /usr/lib/xorg/Xorg                            4MiB |
+|    1   N/A  N/A     79660      G   /usr/lib/xorg/Xorg                            4MiB |
+|    1   N/A  N/A    135059      G   /usr/lib/xorg/Xorg                            4MiB |
+|    1   N/A  N/A    140008      G   /usr/lib/xorg/Xorg                            4MiB |
+|    1   N/A  N/A    142020      G   /usr/lib/xorg/Xorg                            4MiB |
+|    1   N/A  N/A    145172      G   /usr/lib/xorg/Xorg                            4MiB |
+|    2   N/A  N/A      2857      G   /usr/lib/xorg/Xorg                            4MiB |
+|    2   N/A  N/A     79660      G   /usr/lib/xorg/Xorg                            4MiB |
+|    2   N/A  N/A    135059      G   /usr/lib/xorg/Xorg                            4MiB |
+|    2   N/A  N/A    140008      G   /usr/lib/xorg/Xorg                            4MiB |
+|    2   N/A  N/A    142020      G   /usr/lib/xorg/Xorg                            4MiB |
+|    2   N/A  N/A    145172      G   /usr/lib/xorg/Xorg                            4MiB |
+|    3   N/A  N/A      2857      G   /usr/lib/xorg/Xorg                            4MiB |
+|    3   N/A  N/A     79660      G   /usr/lib/xorg/Xorg                            4MiB |
+|    3   N/A  N/A    135059      G   /usr/lib/xorg/Xorg                            4MiB |
+|    3   N/A  N/A    140008      G   /usr/lib/xorg/Xorg                            4MiB |
+|    3   N/A  N/A    142020      G   /usr/lib/xorg/Xorg                            4MiB |
+|    3   N/A  N/A    145172      G   /usr/lib/xorg/Xorg                            4MiB |
++---------------------------------------------------------------------------------------+
+(usfm_env) guozhong@hc-T640:~/mydirectory/USFM-master$ (usfm_env) guozhong@hc-T640:~/mydirectory/USFM-master$ pip uninstall torch torchvision torchaudio --yes
+bash: syntax error near unexpected token `guozhong@hc-T640:~/mydirectory/USFM-master$'
+(usfm_env) guozhong@hc-T640:~/mydirectory/USFM-master$ pip uninstall torch torchvision torchaudio --yes
+Found existing installation: torch 2.4.0
+Uninstalling torch-2.4.0:
+  Successfully uninstalled torch-2.4.0
+Found existing installation: torchvision 0.19.0
+Uninstalling torchvision-0.19.0:
+  Successfully uninstalled torchvision-0.19.0
+Found existing installation: torchaudio 2.4.0
+Uninstalling torchaudio-2.4.0:
+  Successfully uninstalled torchaudio-2.4.0
+(usfm_env) guozhong@hc-T640:~/mydirectory/USFM-master$ conda create -n usfm_env_new python=3.9
+conda activate usfm_env_new
+2 channel Terms of Service accepted
+Channels:
+ - bioconda
+ - conda-forge
+ - defaults
+Platform: linux-64
+Collecting package metadata (repodata.json): done
+Solving environment: done
+
+## Package Plan ##
+
+  environment location: /home/guozhong/miniconda3/envs/usfm_env_new
+
+  added / updated specs:
+    - python=3.9
+
+
+The following packages will be downloaded:
+
+    package                    |            build
+    ---------------------------|-----------------
+    python-3.9.23              |hc30ae73_0_cpython        22.6 MB  conda-forge
+    ------------------------------------------------------------
+                                           Total:        22.6 MB
+
+The following NEW packages will be INSTALLED:
+
+  _libgcc_mutex      conda-forge/linux-64::_libgcc_mutex-0.1-conda_forge 
+  _openmp_mutex      conda-forge/linux-64::_openmp_mutex-4.5-2_gnu 
+  bzip2              conda-forge/linux-64::bzip2-1.0.8-h4bc722e_7 
+  ca-certificates    conda-forge/noarch::ca-certificates-2025.8.3-hbd8a1cb_0 
+  ld_impl_linux-64   conda-forge/linux-64::ld_impl_linux-64-2.44-h1423503_1 
+  libexpat           conda-forge/linux-64::libexpat-2.7.1-hecca717_0 
+  libffi             conda-forge/linux-64::libffi-3.4.6-h2dba641_1 
+  libgcc             conda-forge/linux-64::libgcc-15.1.0-h767d61c_4 
+  libgcc-ng          conda-forge/linux-64::libgcc-ng-15.1.0-h69a702a_4 
+  libgomp            conda-forge/linux-64::libgomp-15.1.0-h767d61c_4 
+  liblzma            conda-forge/linux-64::liblzma-5.8.1-hb9d3cd8_2 
+  libnsl             conda-forge/linux-64::libnsl-2.0.1-hb9d3cd8_1 
+  libsqlite          conda-forge/linux-64::libsqlite-3.50.4-h0c1763c_0 
+  libuuid            conda-forge/linux-64::libuuid-2.38.1-h0b41bf4_0 
+  libxcrypt          conda-forge/linux-64::libxcrypt-4.4.36-hd590300_1 
+  libzlib            conda-forge/linux-64::libzlib-1.3.1-hb9d3cd8_2 
+  ncurses            conda-forge/linux-64::ncurses-6.5-h2d0b736_3 
+  openssl            conda-forge/linux-64::openssl-3.5.1-h7b32b05_0 
+  pip                conda-forge/noarch::pip-25.2-pyh8b19718_0 
+  python             conda-forge/linux-64::python-3.9.23-hc30ae73_0_cpython 
+  readline           conda-forge/linux-64::readline-8.2-h8c095d6_2 
+  setuptools         conda-forge/noarch::setuptools-80.9.0-pyhff2d567_0 
+  tk                 conda-forge/linux-64::tk-8.6.13-noxft_hd72426e_102 
+  tzdata             conda-forge/noarch::tzdata-2025b-h78e105d_0 
+  wheel              conda-forge/noarch::wheel-0.45.1-pyhd8ed1ab_1 
+
+
+Proceed ([y]/n)? y
+
+
+Downloading and Extracting Packages:
+                                                                           
+Preparing transaction: done
+Verifying transaction: done
+Executing transaction: done
+#
+# To activate this environment, use
+#
+#     $ conda activate usfm_env_new
+#
+# To deactivate an active environment, use
+#
+#     $ conda deactivate
+
+(usfm_env_new) guozhong@hc-T640:~/mydirectory/USFM-master$ pip install -r requirements.txt
+Collecting lightning (from -r requirements.txt (line 2))
+  Downloading lightning-2.5.2-py3-none-any.whl.metadata (38 kB)
+Collecting hydra_core (from -r requirements.txt (line 3))
+  Using cached hydra_core-1.3.2-py3-none-any.whl.metadata (5.5 kB)
+Collecting omegaconf (from -r requirements.txt (line 4))
+  Using cached omegaconf-2.3.0-py3-none-any.whl.metadata (3.9 kB)
+Collecting PyYAML (from -r requirements.txt (line 5))
+  Downloading PyYAML-6.0.2-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (2.1 kB)
+Collecting scipy (from -r requirements.txt (line 6))
+  Downloading scipy-1.13.1-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (60 kB)
+Collecting termcolor (from -r requirements.txt (line 7))
+  Downloading termcolor-3.1.0-py3-none-any.whl.metadata (6.4 kB)
+Collecting timm (from -r requirements.txt (line 8))
+  Using cached timm-1.0.19-py3-none-any.whl.metadata (60 kB)
+Collecting yacs (from -r requirements.txt (line 9))
+  Downloading yacs-0.1.8-py3-none-any.whl.metadata (639 bytes)
+Collecting datasets (from -r requirements.txt (line 10))
+  Downloading datasets-4.0.0-py3-none-any.whl.metadata (19 kB)
+Collecting numpy (from -r requirements.txt (line 11))
+  Downloading numpy-2.0.2-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (60 kB)
+Collecting hydra_colorlog (from -r requirements.txt (line 12))
+  Downloading hydra_colorlog-1.2.0-py3-none-any.whl.metadata (949 bytes)
+Collecting ftfy (from -r requirements.txt (line 13))
+  Downloading ftfy-6.3.1-py3-none-any.whl.metadata (7.3 kB)
+Collecting umap-learn (from -r requirements.txt (line 14))
+  Downloading umap_learn-0.5.9.post2-py3-none-any.whl.metadata (25 kB)
+Collecting hausdorff (from -r requirements.txt (line 15))
+  Downloading hausdorff-0.2.6.tar.gz (16 kB)
+  Preparing metadata (setup.py) ... done
+Collecting seaborn (from -r requirements.txt (line 16))
+  Downloading seaborn-0.13.2-py3-none-any.whl.metadata (5.4 kB)
+Collecting regex (from -r requirements.txt (line 17))
+  Downloading regex-2025.7.34-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (40 kB)
+Collecting tensorboard (from -r requirements.txt (line 18))
+  Downloading tensorboard-2.20.0-py3-none-any.whl.metadata (1.8 kB)
+Collecting tabulate (from -r requirements.txt (line 19))
+  Downloading tabulate-0.9.0-py3-none-any.whl.metadata (34 kB)
+Collecting typing-extensions (from -r requirements.txt (line 20))
+  Downloading typing_extensions-4.14.1-py3-none-any.whl.metadata (3.0 kB)
+Collecting transformers (from -r requirements.txt (line 21))
+  Downloading transformers-4.54.1-py3-none-any.whl.metadata (41 kB)
+Collecting albumentations (from -r requirements.txt (line 22))
+  Downloading albumentations-2.0.8-py3-none-any.whl.metadata (43 kB)
+Collecting torchmetrics (from -r requirements.txt (line 23))
+  Downloading torchmetrics-1.8.0-py3-none-any.whl.metadata (21 kB)
+Collecting monai (from -r requirements.txt (line 24))
+  Downloading monai-1.5.0-py3-none-any.whl.metadata (13 kB)
+Collecting mmsegmentation>=1.0.0 (from -r requirements.txt (line 25))
+  Downloading mmsegmentation-1.2.2-py3-none-any.whl.metadata (22 kB)
+Collecting fsspec<2027.0,>=2022.5.0 (from fsspec[http]<2027.0,>=2022.5.0->lightning->-r requirements.txt (line 2))
+  Downloading fsspec-2025.7.0-py3-none-any.whl.metadata (12 kB)
+Collecting lightning-utilities<2.0,>=0.10.0 (from lightning->-r requirements.txt (line 2))
+  Downloading lightning_utilities-0.15.0-py3-none-any.whl.metadata (5.7 kB)
+Collecting packaging<27.0,>=20.0 (from lightning->-r requirements.txt (line 2))
+  Downloading packaging-25.0-py3-none-any.whl.metadata (3.3 kB)
+Collecting torch<4.0,>=2.1.0 (from lightning->-r requirements.txt (line 2))
+  Downloading torch-2.7.1-cp39-cp39-manylinux_2_28_x86_64.whl.metadata (29 kB)
+Collecting tqdm<6.0,>=4.57.0 (from lightning->-r requirements.txt (line 2))
+  Using cached tqdm-4.67.1-py3-none-any.whl.metadata (57 kB)
+Collecting pytorch-lightning (from lightning->-r requirements.txt (line 2))
+  Downloading pytorch_lightning-2.5.2-py3-none-any.whl.metadata (21 kB)
+Collecting aiohttp!=4.0.0a0,!=4.0.0a1 (from fsspec[http]<2027.0,>=2022.5.0->lightning->-r requirements.txt (line 2))
+  Downloading aiohttp-3.12.15-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (7.7 kB)
+Requirement already satisfied: setuptools in /home/guozhong/miniconda3/envs/usfm_env_new/lib/python3.9/site-packages (from lightning-utilities<2.0,>=0.10.0->lightning->-r requirements.txt (line 2)) (80.9.0)
+Collecting filelock (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading filelock-3.18.0-py3-none-any.whl.metadata (2.9 kB)
+Collecting sympy>=1.13.3 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading sympy-1.14.0-py3-none-any.whl.metadata (12 kB)
+Collecting networkx (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading networkx-3.2.1-py3-none-any.whl.metadata (5.2 kB)
+Collecting jinja2 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading jinja2-3.1.6-py3-none-any.whl.metadata (2.9 kB)
+Collecting nvidia-cuda-nvrtc-cu12==12.6.77 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cuda_nvrtc_cu12-12.6.77-py3-none-manylinux2014_x86_64.whl.metadata (1.5 kB)
+Collecting nvidia-cuda-runtime-cu12==12.6.77 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cuda_runtime_cu12-12.6.77-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (1.5 kB)
+Collecting nvidia-cuda-cupti-cu12==12.6.80 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cuda_cupti_cu12-12.6.80-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (1.6 kB)
+Collecting nvidia-cudnn-cu12==9.5.1.17 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cudnn_cu12-9.5.1.17-py3-none-manylinux_2_28_x86_64.whl.metadata (1.6 kB)
+Collecting nvidia-cublas-cu12==12.6.4.1 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cublas_cu12-12.6.4.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (1.5 kB)
+Collecting nvidia-cufft-cu12==11.3.0.4 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cufft_cu12-11.3.0.4-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (1.5 kB)
+Collecting nvidia-curand-cu12==10.3.7.77 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_curand_cu12-10.3.7.77-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (1.5 kB)
+Collecting nvidia-cusolver-cu12==11.7.1.2 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cusolver_cu12-11.7.1.2-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (1.6 kB)
+Collecting nvidia-cusparse-cu12==12.5.4.2 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cusparse_cu12-12.5.4.2-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (1.6 kB)
+Collecting nvidia-cusparselt-cu12==0.6.3 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cusparselt_cu12-0.6.3-py3-none-manylinux2014_x86_64.whl.metadata (6.8 kB)
+Collecting nvidia-nccl-cu12==2.26.2 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_nccl_cu12-2.26.2-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (2.0 kB)
+Collecting nvidia-nvtx-cu12==12.6.77 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_nvtx_cu12-12.6.77-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (1.6 kB)
+Collecting nvidia-nvjitlink-cu12==12.6.85 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_nvjitlink_cu12-12.6.85-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl.metadata (1.5 kB)
+Collecting nvidia-cufile-cu12==1.11.1.6 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cufile_cu12-1.11.1.6-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (1.5 kB)
+Collecting triton==3.3.1 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading triton-3.3.1-cp39-cp39-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (1.5 kB)
+Collecting antlr4-python3-runtime==4.9.* (from hydra_core->-r requirements.txt (line 3))
+  Using cached antlr4-python3-runtime-4.9.3.tar.gz (117 kB)
+  Preparing metadata (setup.py) ... done
+Collecting torchvision (from timm->-r requirements.txt (line 8))
+  Downloading torchvision-0.22.1-cp39-cp39-manylinux_2_28_x86_64.whl.metadata (6.1 kB)
+Collecting huggingface_hub (from timm->-r requirements.txt (line 8))
+  Using cached huggingface_hub-0.34.3-py3-none-any.whl.metadata (14 kB)
+Collecting safetensors (from timm->-r requirements.txt (line 8))
+  Using cached safetensors-0.5.3-cp38-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (3.8 kB)
+Collecting pyarrow>=15.0.0 (from datasets->-r requirements.txt (line 10))
+  Downloading pyarrow-21.0.0-cp39-cp39-manylinux_2_28_x86_64.whl.metadata (3.3 kB)
+Collecting dill<0.3.9,>=0.3.0 (from datasets->-r requirements.txt (line 10))
+  Downloading dill-0.3.8-py3-none-any.whl.metadata (10 kB)
+Collecting pandas (from datasets->-r requirements.txt (line 10))
+  Downloading pandas-2.3.1-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (91 kB)
+Collecting requests>=2.32.2 (from datasets->-r requirements.txt (line 10))
+  Downloading requests-2.32.4-py3-none-any.whl.metadata (4.9 kB)
+Collecting xxhash (from datasets->-r requirements.txt (line 10))
+  Downloading xxhash-3.5.0-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (12 kB)
+Collecting multiprocess<0.70.17 (from datasets->-r requirements.txt (line 10))
+  Downloading multiprocess-0.70.16-py39-none-any.whl.metadata (7.2 kB)
+INFO: pip is looking at multiple versions of datasets to determine which version is compatible with other requirements. This could take a while.
+Collecting datasets (from -r requirements.txt (line 10))
+  Downloading datasets-3.6.0-py3-none-any.whl.metadata (19 kB)
+  Downloading datasets-3.5.1-py3-none-any.whl.metadata (19 kB)
+  Downloading datasets-3.5.0-py3-none-any.whl.metadata (19 kB)
+  Downloading datasets-3.4.1-py3-none-any.whl.metadata (19 kB)
+  Downloading datasets-3.4.0-py3-none-any.whl.metadata (19 kB)
+  Downloading datasets-3.3.2-py3-none-any.whl.metadata (19 kB)
+  Downloading datasets-3.3.1-py3-none-any.whl.metadata (19 kB)
+INFO: pip is still looking at multiple versions of datasets to determine which version is compatible with other requirements. This could take a while.
+  Downloading datasets-3.3.0-py3-none-any.whl.metadata (19 kB)
+  Downloading datasets-3.2.0-py3-none-any.whl.metadata (20 kB)
+  Downloading datasets-3.1.0-py3-none-any.whl.metadata (20 kB)
+  Downloading datasets-3.0.2-py3-none-any.whl.metadata (20 kB)
+  Downloading datasets-3.0.1-py3-none-any.whl.metadata (20 kB)
+Collecting multiprocess (from datasets->-r requirements.txt (line 10))
+  Downloading multiprocess-0.70.18-py39-none-any.whl.metadata (7.5 kB)
+INFO: This is taking longer than usual. You might need to provide the dependency resolver with stricter constraints to reduce runtime. See https://pip.pypa.io/warnings/backtracking for guidance. If you want to abort this run, press Ctrl + C.
+Collecting datasets (from -r requirements.txt (line 10))
+  Downloading datasets-3.0.0-py3-none-any.whl.metadata (19 kB)
+  Downloading datasets-2.21.0-py3-none-any.whl.metadata (21 kB)
+  Downloading datasets-2.20.0-py3-none-any.whl.metadata (19 kB)
+Collecting pyarrow-hotfix (from datasets->-r requirements.txt (line 10))
+  Downloading pyarrow_hotfix-0.7-py3-none-any.whl.metadata (3.6 kB)
+Collecting datasets (from -r requirements.txt (line 10))
+  Downloading datasets-2.19.2-py3-none-any.whl.metadata (19 kB)
+  Downloading datasets-2.19.1-py3-none-any.whl.metadata (19 kB)
+  Downloading datasets-2.19.0-py3-none-any.whl.metadata (19 kB)
+  Downloading datasets-2.18.0-py3-none-any.whl.metadata (20 kB)
+  Downloading datasets-2.17.1-py3-none-any.whl.metadata (20 kB)
+  Downloading datasets-2.17.0-py3-none-any.whl.metadata (20 kB)
+  Downloading datasets-2.16.1-py3-none-any.whl.metadata (20 kB)
+Collecting dill<0.3.8,>=0.3.0 (from datasets->-r requirements.txt (line 10))
+  Downloading dill-0.3.7-py3-none-any.whl.metadata (9.9 kB)
+Collecting datasets (from -r requirements.txt (line 10))
+  Downloading datasets-2.16.0-py3-none-any.whl.metadata (20 kB)
+  Downloading datasets-2.15.0-py3-none-any.whl.metadata (20 kB)
+  Downloading datasets-2.14.7-py3-none-any.whl.metadata (19 kB)
+  Downloading datasets-2.14.6-py3-none-any.whl.metadata (19 kB)
+  Downloading datasets-2.14.5-py3-none-any.whl.metadata (19 kB)
+  Downloading datasets-2.14.4-py3-none-any.whl.metadata (19 kB)
+Collecting hf-xet<2.0.0,>=1.1.3 (from huggingface_hub->timm->-r requirements.txt (line 8))
+  Using cached hf_xet-1.1.5-cp37-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (879 bytes)
+Collecting colorlog (from hydra_colorlog->-r requirements.txt (line 12))
+  Downloading colorlog-6.9.0-py3-none-any.whl.metadata (10 kB)
+Collecting wcwidth (from ftfy->-r requirements.txt (line 13))
+  Downloading wcwidth-0.2.13-py2.py3-none-any.whl.metadata (14 kB)
+Collecting scikit-learn>=1.6 (from umap-learn->-r requirements.txt (line 14))
+  Downloading scikit_learn-1.6.1-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (18 kB)
+Collecting numba>=0.51.2 (from umap-learn->-r requirements.txt (line 14))
+  Downloading numba-0.60.0-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (2.7 kB)
+Collecting pynndescent>=0.5 (from umap-learn->-r requirements.txt (line 14))
+  Downloading pynndescent-0.5.13-py3-none-any.whl.metadata (6.8 kB)
+Collecting matplotlib!=3.6.1,>=3.4 (from seaborn->-r requirements.txt (line 16))
+  Downloading matplotlib-3.9.4-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (11 kB)
+Collecting absl-py>=0.4 (from tensorboard->-r requirements.txt (line 18))
+  Downloading absl_py-2.3.1-py3-none-any.whl.metadata (3.3 kB)
+Collecting grpcio>=1.48.2 (from tensorboard->-r requirements.txt (line 18))
+  Downloading grpcio-1.74.0-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (3.8 kB)
+Collecting markdown>=2.6.8 (from tensorboard->-r requirements.txt (line 18))
+  Downloading markdown-3.8.2-py3-none-any.whl.metadata (5.1 kB)
+Collecting pillow (from tensorboard->-r requirements.txt (line 18))
+  Downloading pillow-11.3.0-cp39-cp39-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (9.0 kB)
+Collecting protobuf!=4.24.0,>=3.19.6 (from tensorboard->-r requirements.txt (line 18))
+  Downloading protobuf-6.31.1-cp39-abi3-manylinux2014_x86_64.whl.metadata (593 bytes)
+Collecting tensorboard-data-server<0.8.0,>=0.7.0 (from tensorboard->-r requirements.txt (line 18))
+  Downloading tensorboard_data_server-0.7.2-py3-none-manylinux_2_31_x86_64.whl.metadata (1.1 kB)
+Collecting werkzeug>=1.0.1 (from tensorboard->-r requirements.txt (line 18))
+  Downloading werkzeug-3.1.3-py3-none-any.whl.metadata (3.7 kB)
+Collecting tokenizers<0.22,>=0.21 (from transformers->-r requirements.txt (line 21))
+  Downloading tokenizers-0.21.4-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (6.7 kB)
+Collecting pydantic>=2.9.2 (from albumentations->-r requirements.txt (line 22))
+  Downloading pydantic-2.11.7-py3-none-any.whl.metadata (67 kB)
+Collecting albucore==0.0.24 (from albumentations->-r requirements.txt (line 22))
+  Downloading albucore-0.0.24-py3-none-any.whl.metadata (5.3 kB)
+Collecting eval-type-backport (from albumentations->-r requirements.txt (line 22))
+  Downloading eval_type_backport-0.2.2-py3-none-any.whl.metadata (2.2 kB)
+Collecting opencv-python-headless>=4.9.0.80 (from albumentations->-r requirements.txt (line 22))
+  Downloading opencv_python_headless-4.12.0.88-cp37-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (19 kB)
+Collecting stringzilla>=3.10.4 (from albucore==0.0.24->albumentations->-r requirements.txt (line 22))
+  Downloading stringzilla-3.12.5-cp39-cp39-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_28_x86_64.whl.metadata (80 kB)
+Collecting simsimd>=5.9.2 (from albucore==0.0.24->albumentations->-r requirements.txt (line 22))
+  Downloading simsimd-6.5.0-cp39-cp39-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl.metadata (70 kB)
+Collecting torch<4.0,>=2.1.0 (from lightning->-r requirements.txt (line 2))
+  Downloading torch-2.6.0-cp39-cp39-manylinux1_x86_64.whl.metadata (28 kB)
+Collecting nvidia-cuda-nvrtc-cu12==12.4.127 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cuda_nvrtc_cu12-12.4.127-py3-none-manylinux2014_x86_64.whl.metadata (1.5 kB)
+Collecting nvidia-cuda-runtime-cu12==12.4.127 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cuda_runtime_cu12-12.4.127-py3-none-manylinux2014_x86_64.whl.metadata (1.5 kB)
+Collecting nvidia-cuda-cupti-cu12==12.4.127 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cuda_cupti_cu12-12.4.127-py3-none-manylinux2014_x86_64.whl.metadata (1.6 kB)
+Collecting nvidia-cudnn-cu12==9.1.0.70 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cudnn_cu12-9.1.0.70-py3-none-manylinux2014_x86_64.whl.metadata (1.6 kB)
+Collecting nvidia-cublas-cu12 (from nvidia-cudnn-cu12==9.5.1.17->torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cublas_cu12-12.4.5.8-py3-none-manylinux2014_x86_64.whl.metadata (1.5 kB)
+Collecting nvidia-cufft-cu12==11.2.1.3 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cufft_cu12-11.2.1.3-py3-none-manylinux2014_x86_64.whl.metadata (1.5 kB)
+Collecting nvidia-curand-cu12==10.3.5.147 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_curand_cu12-10.3.5.147-py3-none-manylinux2014_x86_64.whl.metadata (1.5 kB)
+Collecting nvidia-cusolver-cu12==11.6.1.9 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cusolver_cu12-11.6.1.9-py3-none-manylinux2014_x86_64.whl.metadata (1.6 kB)
+Collecting nvidia-cusparse-cu12 (from nvidia-cusolver-cu12==11.7.1.2->torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cusparse_cu12-12.3.1.170-py3-none-manylinux2014_x86_64.whl.metadata (1.6 kB)
+Collecting nvidia-cusparselt-cu12==0.6.2 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_cusparselt_cu12-0.6.2-py3-none-manylinux2014_x86_64.whl.metadata (6.8 kB)
+Collecting nvidia-nccl-cu12==2.21.5 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_nccl_cu12-2.21.5-py3-none-manylinux2014_x86_64.whl.metadata (1.8 kB)
+Collecting nvidia-nvtx-cu12==12.4.127 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_nvtx_cu12-12.4.127-py3-none-manylinux2014_x86_64.whl.metadata (1.7 kB)
+Collecting nvidia-nvjitlink-cu12 (from nvidia-cufft-cu12==11.3.0.4->torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading nvidia_nvjitlink_cu12-12.4.127-py3-none-manylinux2014_x86_64.whl.metadata (1.5 kB)
+Collecting triton==3.2.0 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading triton-3.2.0-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (1.4 kB)
+Collecting sympy==1.13.1 (from torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading sympy-1.13.1-py3-none-any.whl.metadata (12 kB)
+Collecting mpmath<1.4,>=1.1.0 (from sympy==1.13.1->torch<4.0,>=2.1.0->lightning->-r requirements.txt (line 2))
+  Downloading mpmath-1.3.0-py3-none-any.whl.metadata (8.6 kB)
+Collecting prettytable (from mmsegmentation>=1.0.0->-r requirements.txt (line 25))
+  Downloading prettytable-3.16.0-py3-none-any.whl.metadata (33 kB)
+Collecting aiohappyeyeballs>=2.5.0 (from aiohttp!=4.0.0a0,!=4.0.0a1->fsspec[http]<2027.0,>=2022.5.0->lightning->-r requirements.txt (line 2))
+  Downloading aiohappyeyeballs-2.6.1-py3-none-any.whl.metadata (5.9 kB)
+Collecting aiosignal>=1.4.0 (from aiohttp!=4.0.0a0,!=4.0.0a1->fsspec[http]<2027.0,>=2022.5.0->lightning->-r requirements.txt (line 2))
+  Downloading aiosignal-1.4.0-py3-none-any.whl.metadata (3.7 kB)
+Collecting async-timeout<6.0,>=4.0 (from aiohttp!=4.0.0a0,!=4.0.0a1->fsspec[http]<2027.0,>=2022.5.0->lightning->-r requirements.txt (line 2))
+  Downloading async_timeout-5.0.1-py3-none-any.whl.metadata (5.1 kB)
+Collecting attrs>=17.3.0 (from aiohttp!=4.0.0a0,!=4.0.0a1->fsspec[http]<2027.0,>=2022.5.0->lightning->-r requirements.txt (line 2))
+  Downloading attrs-25.3.0-py3-none-any.whl.metadata (10 kB)
+Collecting frozenlist>=1.1.1 (from aiohttp!=4.0.0a0,!=4.0.0a1->fsspec[http]<2027.0,>=2022.5.0->lightning->-r requirements.txt (line 2))
+  Downloading frozenlist-1.7.0-cp39-cp39-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (18 kB)
+Collecting multidict<7.0,>=4.5 (from aiohttp!=4.0.0a0,!=4.0.0a1->fsspec[http]<2027.0,>=2022.5.0->lightning->-r requirements.txt (line 2))
+  Downloading multidict-6.6.3-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (5.3 kB)
+Collecting propcache>=0.2.0 (from aiohttp!=4.0.0a0,!=4.0.0a1->fsspec[http]<2027.0,>=2022.5.0->lightning->-r requirements.txt (line 2))
+  Downloading propcache-0.3.2-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (12 kB)
+Collecting yarl<2.0,>=1.17.0 (from aiohttp!=4.0.0a0,!=4.0.0a1->fsspec[http]<2027.0,>=2022.5.0->lightning->-r requirements.txt (line 2))
+  Downloading yarl-1.20.1-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (73 kB)
+Collecting idna>=2.0 (from yarl<2.0,>=1.17.0->aiohttp!=4.0.0a0,!=4.0.0a1->fsspec[http]<2027.0,>=2022.5.0->lightning->-r requirements.txt (line 2))
+  Downloading idna-3.10-py3-none-any.whl.metadata (10 kB)
+Collecting importlib-metadata>=4.4 (from markdown>=2.6.8->tensorboard->-r requirements.txt (line 18))
+  Downloading importlib_metadata-8.7.0-py3-none-any.whl.metadata (4.8 kB)
+Collecting zipp>=3.20 (from importlib-metadata>=4.4->markdown>=2.6.8->tensorboard->-r requirements.txt (line 18))
+  Downloading zipp-3.23.0-py3-none-any.whl.metadata (3.6 kB)
+Collecting contourpy>=1.0.1 (from matplotlib!=3.6.1,>=3.4->seaborn->-r requirements.txt (line 16))
+  Downloading contourpy-1.3.0-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (5.4 kB)
+Collecting cycler>=0.10 (from matplotlib!=3.6.1,>=3.4->seaborn->-r requirements.txt (line 16))
+  Downloading cycler-0.12.1-py3-none-any.whl.metadata (3.8 kB)
+Collecting fonttools>=4.22.0 (from matplotlib!=3.6.1,>=3.4->seaborn->-r requirements.txt (line 16))
+  Downloading fonttools-4.59.0-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (107 kB)
+Collecting kiwisolver>=1.3.1 (from matplotlib!=3.6.1,>=3.4->seaborn->-r requirements.txt (line 16))
+  Downloading kiwisolver-1.4.7-cp39-cp39-manylinux_2_12_x86_64.manylinux2010_x86_64.whl.metadata (6.3 kB)
+Collecting pyparsing>=2.3.1 (from matplotlib!=3.6.1,>=3.4->seaborn->-r requirements.txt (line 16))
+  Downloading pyparsing-3.2.3-py3-none-any.whl.metadata (5.0 kB)
+Collecting python-dateutil>=2.7 (from matplotlib!=3.6.1,>=3.4->seaborn->-r requirements.txt (line 16))
+  Downloading python_dateutil-2.9.0.post0-py2.py3-none-any.whl.metadata (8.4 kB)
+Collecting importlib-resources>=3.2.0 (from matplotlib!=3.6.1,>=3.4->seaborn->-r requirements.txt (line 16))
+  Downloading importlib_resources-6.5.2-py3-none-any.whl.metadata (3.9 kB)
+Collecting llvmlite<0.44,>=0.43.0dev0 (from numba>=0.51.2->umap-learn->-r requirements.txt (line 14))
+  Downloading llvmlite-0.43.0-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (4.8 kB)
+Collecting pytz>=2020.1 (from pandas->datasets->-r requirements.txt (line 10))
+  Downloading pytz-2025.2-py2.py3-none-any.whl.metadata (22 kB)
+Collecting tzdata>=2022.7 (from pandas->datasets->-r requirements.txt (line 10))
+  Downloading tzdata-2025.2-py2.py3-none-any.whl.metadata (1.4 kB)
+Collecting annotated-types>=0.6.0 (from pydantic>=2.9.2->albumentations->-r requirements.txt (line 22))
+  Downloading annotated_types-0.7.0-py3-none-any.whl.metadata (15 kB)
+Collecting pydantic-core==2.33.2 (from pydantic>=2.9.2->albumentations->-r requirements.txt (line 22))
+  Downloading pydantic_core-2.33.2-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (6.8 kB)
+Collecting typing-inspection>=0.4.0 (from pydantic>=2.9.2->albumentations->-r requirements.txt (line 22))
+  Downloading typing_inspection-0.4.1-py3-none-any.whl.metadata (2.6 kB)
+Collecting joblib>=0.11 (from pynndescent>=0.5->umap-learn->-r requirements.txt (line 14))
+  Downloading joblib-1.5.1-py3-none-any.whl.metadata (5.6 kB)
+Collecting six>=1.5 (from python-dateutil>=2.7->matplotlib!=3.6.1,>=3.4->seaborn->-r requirements.txt (line 16))
+  Downloading six-1.17.0-py2.py3-none-any.whl.metadata (1.7 kB)
+Collecting charset_normalizer<4,>=2 (from requests>=2.32.2->datasets->-r requirements.txt (line 10))
+  Downloading charset_normalizer-3.4.2-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (35 kB)
+Collecting urllib3<3,>=1.21.1 (from requests>=2.32.2->datasets->-r requirements.txt (line 10))
+  Downloading urllib3-2.5.0-py3-none-any.whl.metadata (6.5 kB)
+Collecting certifi>=2017.4.17 (from requests>=2.32.2->datasets->-r requirements.txt (line 10))
+  Downloading certifi-2025.8.3-py3-none-any.whl.metadata (2.4 kB)
+Collecting threadpoolctl>=3.1.0 (from scikit-learn>=1.6->umap-learn->-r requirements.txt (line 14))
+  Downloading threadpoolctl-3.6.0-py3-none-any.whl.metadata (13 kB)
+Collecting MarkupSafe>=2.1.1 (from werkzeug>=1.0.1->tensorboard->-r requirements.txt (line 18))
+  Downloading MarkupSafe-3.0.2-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (4.0 kB)
+INFO: pip is looking at multiple versions of multiprocess to determine which version is compatible with other requirements. This could take a while.
+Collecting multiprocess (from datasets->-r requirements.txt (line 10))
+  Downloading multiprocess-0.70.17-py39-none-any.whl.metadata (7.2 kB)
+  Downloading multiprocess-0.70.15-py39-none-any.whl.metadata (7.2 kB)
+INFO: pip is looking at multiple versions of torchvision to determine which version is compatible with other requirements. This could take a while.
+Collecting torchvision (from timm->-r requirements.txt (line 8))
+  Downloading torchvision-0.22.0-cp39-cp39-manylinux_2_28_x86_64.whl.metadata (6.1 kB)
+  Downloading torchvision-0.21.0-cp39-cp39-manylinux1_x86_64.whl.metadata (6.1 kB)
+Downloading lightning-2.5.2-py3-none-any.whl (821 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 821.1/821.1 kB 5.4 MB/s  0:00:00
+Downloading PyYAML-6.0.2-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (737 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 737.4/737.4 kB 8.6 MB/s  0:00:00
+Downloading typing_extensions-4.14.1-py3-none-any.whl (43 kB)
+Downloading torchmetrics-1.8.0-py3-none-any.whl (981 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 981.9/981.9 kB 8.4 MB/s  0:00:00
+Downloading fsspec-2025.7.0-py3-none-any.whl (199 kB)
+Downloading lightning_utilities-0.15.0-py3-none-any.whl (29 kB)
+Downloading packaging-25.0-py3-none-any.whl (66 kB)
+Using cached tqdm-4.67.1-py3-none-any.whl (78 kB)
+Using cached hydra_core-1.3.2-py3-none-any.whl (154 kB)
+Using cached omegaconf-2.3.0-py3-none-any.whl (79 kB)
+Downloading scipy-1.13.1-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (38.6 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 38.6/38.6 MB 8.6 MB/s  0:00:04
+Downloading numpy-2.0.2-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (19.5 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 19.5/19.5 MB 8.5 MB/s  0:00:02
+Downloading termcolor-3.1.0-py3-none-any.whl (7.7 kB)
+Using cached timm-1.0.19-py3-none-any.whl (2.5 MB)
+Downloading yacs-0.1.8-py3-none-any.whl (14 kB)
+Downloading datasets-2.14.4-py3-none-any.whl (519 kB)
+Downloading dill-0.3.7-py3-none-any.whl (115 kB)
+Using cached huggingface_hub-0.34.3-py3-none-any.whl (558 kB)
+Using cached hf_xet-1.1.5-cp37-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (3.1 MB)
+Downloading hydra_colorlog-1.2.0-py3-none-any.whl (3.6 kB)
+Downloading ftfy-6.3.1-py3-none-any.whl (44 kB)
+Downloading umap_learn-0.5.9.post2-py3-none-any.whl (90 kB)
+Downloading seaborn-0.13.2-py3-none-any.whl (294 kB)
+Downloading regex-2025.7.34-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (789 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 789.4/789.4 kB 8.0 MB/s  0:00:00
+Downloading tensorboard-2.20.0-py3-none-any.whl (5.5 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5.5/5.5 MB 8.6 MB/s  0:00:00
+Downloading tensorboard_data_server-0.7.2-py3-none-manylinux_2_31_x86_64.whl (6.6 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 6.6/6.6 MB 7.9 MB/s  0:00:00
+Downloading tabulate-0.9.0-py3-none-any.whl (35 kB)
+Downloading transformers-4.54.1-py3-none-any.whl (11.2 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 11.2/11.2 MB 8.6 MB/s  0:00:01
+Downloading tokenizers-0.21.4-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (3.1 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3.1/3.1 MB 7.4 MB/s  0:00:00
+Downloading albumentations-2.0.8-py3-none-any.whl (369 kB)
+Downloading albucore-0.0.24-py3-none-any.whl (15 kB)
+Downloading monai-1.5.0-py3-none-any.whl (2.7 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.7/2.7 MB 8.5 MB/s  0:00:00
+Downloading torch-2.6.0-cp39-cp39-manylinux1_x86_64.whl (766.7 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 766.7/766.7 MB 5.6 MB/s  0:02:18
+Downloading nvidia_cublas_cu12-12.4.5.8-py3-none-manylinux2014_x86_64.whl (363.4 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 363.4/363.4 MB 7.4 MB/s  0:00:55
+Downloading nvidia_cuda_cupti_cu12-12.4.127-py3-none-manylinux2014_x86_64.whl (13.8 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 13.8/13.8 MB 8.0 MB/s  0:00:01
+Downloading nvidia_cuda_nvrtc_cu12-12.4.127-py3-none-manylinux2014_x86_64.whl (24.6 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 24.6/24.6 MB 8.4 MB/s  0:00:02
+Downloading nvidia_cuda_runtime_cu12-12.4.127-py3-none-manylinux2014_x86_64.whl (883 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 883.7/883.7 kB 5.6 MB/s  0:00:00
+Downloading nvidia_cudnn_cu12-9.1.0.70-py3-none-manylinux2014_x86_64.whl (664.8 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 664.8/664.8 MB 6.3 MB/s  0:01:29
+Downloading nvidia_cufft_cu12-11.2.1.3-py3-none-manylinux2014_x86_64.whl (211.5 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 211.5/211.5 MB 5.8 MB/s  0:00:37
+Downloading nvidia_curand_cu12-10.3.5.147-py3-none-manylinux2014_x86_64.whl (56.3 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 56.3/56.3 MB 8.3 MB/s  0:00:06
+Downloading nvidia_cusolver_cu12-11.6.1.9-py3-none-manylinux2014_x86_64.whl (127.9 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 127.9/127.9 MB 8.2 MB/s  0:00:15
+Downloading nvidia_cusparse_cu12-12.3.1.170-py3-none-manylinux2014_x86_64.whl (207.5 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 207.5/207.5 MB 6.6 MB/s  0:00:31
+Downloading nvidia_cusparselt_cu12-0.6.2-py3-none-manylinux2014_x86_64.whl (150.1 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 150.1/150.1 MB 5.5 MB/s  0:00:27
+Downloading nvidia_nccl_cu12-2.21.5-py3-none-manylinux2014_x86_64.whl (188.7 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 188.7/188.7 MB 8.2 MB/s  0:00:23
+Downloading nvidia_nvjitlink_cu12-12.4.127-py3-none-manylinux2014_x86_64.whl (21.1 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 21.1/21.1 MB 8.1 MB/s  0:00:02
+Downloading nvidia_nvtx_cu12-12.4.127-py3-none-manylinux2014_x86_64.whl (99 kB)
+Downloading sympy-1.13.1-py3-none-any.whl (6.2 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 6.2/6.2 MB 8.3 MB/s  0:00:00
+Downloading triton-3.2.0-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (253.1 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 253.1/253.1 MB 8.4 MB/s  0:00:29
+Downloading mpmath-1.3.0-py3-none-any.whl (536 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 536.2/536.2 kB 7.7 MB/s  0:00:00
+Downloading mmsegmentation-1.2.2-py3-none-any.whl (2.4 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.4/2.4 MB 8.4 MB/s  0:00:00
+Downloading absl_py-2.3.1-py3-none-any.whl (135 kB)
+Downloading aiohttp-3.12.15-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (1.6 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.6/1.6 MB 6.9 MB/s  0:00:00
+Downloading async_timeout-5.0.1-py3-none-any.whl (6.2 kB)
+Downloading multidict-6.6.3-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (239 kB)
+Downloading yarl-1.20.1-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (327 kB)
+Downloading aiohappyeyeballs-2.6.1-py3-none-any.whl (15 kB)
+Downloading aiosignal-1.4.0-py3-none-any.whl (7.5 kB)
+Downloading attrs-25.3.0-py3-none-any.whl (63 kB)
+Downloading frozenlist-1.7.0-cp39-cp39-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl (225 kB)
+Downloading grpcio-1.74.0-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (6.2 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 6.2/6.2 MB 8.7 MB/s  0:00:00
+Downloading idna-3.10-py3-none-any.whl (70 kB)
+Downloading markdown-3.8.2-py3-none-any.whl (106 kB)
+Downloading importlib_metadata-8.7.0-py3-none-any.whl (27 kB)
+Downloading matplotlib-3.9.4-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (8.3 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 8.3/8.3 MB 8.7 MB/s  0:00:00
+Downloading contourpy-1.3.0-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (321 kB)
+Downloading cycler-0.12.1-py3-none-any.whl (8.3 kB)
+Downloading fonttools-4.59.0-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (4.8 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.8/4.8 MB 8.4 MB/s  0:00:00
+Downloading importlib_resources-6.5.2-py3-none-any.whl (37 kB)
+Downloading kiwisolver-1.4.7-cp39-cp39-manylinux_2_12_x86_64.manylinux2010_x86_64.whl (1.6 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.6/1.6 MB 8.8 MB/s  0:00:00
+Downloading numba-0.60.0-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (3.7 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3.7/3.7 MB 8.4 MB/s  0:00:00
+Downloading llvmlite-0.43.0-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (43.9 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 43.9/43.9 MB 8.4 MB/s  0:00:05
+Downloading opencv_python_headless-4.12.0.88-cp37-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (54.0 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 54.0/54.0 MB 8.4 MB/s  0:00:06
+Downloading pandas-2.3.1-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (12.4 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 12.4/12.4 MB 8.3 MB/s  0:00:01
+Downloading pillow-11.3.0-cp39-cp39-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (6.6 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 6.6/6.6 MB 8.3 MB/s  0:00:00
+Downloading propcache-0.3.2-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (200 kB)
+Downloading protobuf-6.31.1-cp39-abi3-manylinux2014_x86_64.whl (321 kB)
+Downloading pyarrow-21.0.0-cp39-cp39-manylinux_2_28_x86_64.whl (42.7 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 42.7/42.7 MB 8.0 MB/s  0:00:05
+Downloading pydantic-2.11.7-py3-none-any.whl (444 kB)
+Downloading pydantic_core-2.33.2-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (2.0 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.0/2.0 MB 7.5 MB/s  0:00:00
+Downloading annotated_types-0.7.0-py3-none-any.whl (13 kB)
+Downloading pynndescent-0.5.13-py3-none-any.whl (56 kB)
+Downloading joblib-1.5.1-py3-none-any.whl (307 kB)
+Downloading pyparsing-3.2.3-py3-none-any.whl (111 kB)
+Downloading python_dateutil-2.9.0.post0-py2.py3-none-any.whl (229 kB)
+Downloading pytz-2025.2-py2.py3-none-any.whl (509 kB)
+Downloading requests-2.32.4-py3-none-any.whl (64 kB)
+Downloading charset_normalizer-3.4.2-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (149 kB)
+Downloading urllib3-2.5.0-py3-none-any.whl (129 kB)
+Downloading certifi-2025.8.3-py3-none-any.whl (161 kB)
+Using cached safetensors-0.5.3-cp38-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (471 kB)
+Downloading scikit_learn-1.6.1-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (13.5 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 13.5/13.5 MB 7.9 MB/s  0:00:01
+Downloading simsimd-6.5.0-cp39-cp39-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl (1.1 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.1/1.1 MB 8.0 MB/s  0:00:00
+Downloading six-1.17.0-py2.py3-none-any.whl (11 kB)
+Downloading stringzilla-3.12.5-cp39-cp39-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_28_x86_64.whl (303 kB)
+Downloading threadpoolctl-3.6.0-py3-none-any.whl (18 kB)
+Downloading typing_inspection-0.4.1-py3-none-any.whl (14 kB)
+Downloading tzdata-2025.2-py2.py3-none-any.whl (347 kB)
+Downloading werkzeug-3.1.3-py3-none-any.whl (224 kB)
+Downloading MarkupSafe-3.0.2-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (20 kB)
+Downloading zipp-3.23.0-py3-none-any.whl (10 kB)
+Downloading colorlog-6.9.0-py3-none-any.whl (11 kB)
+Downloading eval_type_backport-0.2.2-py3-none-any.whl (5.8 kB)
+Downloading filelock-3.18.0-py3-none-any.whl (16 kB)
+Downloading jinja2-3.1.6-py3-none-any.whl (134 kB)
+Downloading multiprocess-0.70.15-py39-none-any.whl (133 kB)
+Downloading networkx-3.2.1-py3-none-any.whl (1.6 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.6/1.6 MB 8.2 MB/s  0:00:00
+Downloading prettytable-3.16.0-py3-none-any.whl (33 kB)
+Downloading pytorch_lightning-2.5.2-py3-none-any.whl (825 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 825.4/825.4 kB 8.1 MB/s  0:00:00
+Downloading torchvision-0.21.0-cp39-cp39-manylinux1_x86_64.whl (7.2 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 7.2/7.2 MB 7.8 MB/s  0:00:00
+Downloading wcwidth-0.2.13-py2.py3-none-any.whl (34 kB)
+Downloading xxhash-3.5.0-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (193 kB)
+Building wheels for collected packages: antlr4-python3-runtime, hausdorff
+  DEPRECATION: Building 'antlr4-python3-runtime' using the legacy setup.py bdist_wheel mechanism, which will be removed in a future version. pip 25.3 will enforce this behaviour change. A possible replacement is to use the standardized build interface by setting the `--use-pep517` option, (possibly combined with `--no-build-isolation`), or adding a `pyproject.toml` file to the source tree of 'antlr4-python3-runtime'. Discussion can be found at https://github.com/pypa/pip/issues/6334
+  Building wheel for antlr4-python3-runtime (setup.py) ... done
+  Created wheel for antlr4-python3-runtime: filename=antlr4_python3_runtime-4.9.3-py3-none-any.whl size=144591 sha256=9dcc237e5ee7bc90b3e8fbd3f761c4a5908721e182b0c9e5ca0f66ae45489e10
+  Stored in directory: /home/guozhong/.cache/pip/wheels/23/cf/80/f3efa822e6ab23277902ee9165fe772eeb1dfb8014f359020a
+  DEPRECATION: Building 'hausdorff' using the legacy setup.py bdist_wheel mechanism, which will be removed in a future version. pip 25.3 will enforce this behaviour change. A possible replacement is to use the standardized build interface by setting the `--use-pep517` option, (possibly combined with `--no-build-isolation`), or adding a `pyproject.toml` file to the source tree of 'hausdorff'. Discussion can be found at https://github.com/pypa/pip/issues/6334
+  Building wheel for hausdorff (setup.py) ... done
+  Created wheel for hausdorff: filename=hausdorff-0.2.6-py3-none-any.whl size=15245 sha256=4f549a063d5cf74ce3a567d5ed5af2b838ea50e8bedb950517ec0917224ee505
+  Stored in directory: /home/guozhong/.cache/pip/wheels/8d/56/ea/fd4bbacf1217e197e63de821a74730e953b23fdf2030733061
+Successfully built antlr4-python3-runtime hausdorff
+Installing collected packages: wcwidth, triton, stringzilla, simsimd, pytz, nvidia-cusparselt-cu12, mpmath, hausdorff, antlr4-python3-runtime, zipp, xxhash, urllib3, tzdata, typing-extensions, tqdm, threadpoolctl, termcolor, tensorboard-data-server, tabulate, sympy, six, safetensors, regex, PyYAML, pyparsing, pyarrow, protobuf, propcache, prettytable, pillow, packaging, nvidia-nvtx-cu12, nvidia-nvjitlink-cu12, nvidia-nccl-cu12, nvidia-curand-cu12, nvidia-cufft-cu12, nvidia-cuda-runtime-cu12, nvidia-cuda-nvrtc-cu12, nvidia-cuda-cupti-cu12, nvidia-cublas-cu12, numpy, networkx, MarkupSafe, llvmlite, kiwisolver, joblib, idna, hf-xet, grpcio, ftfy, fsspec, frozenlist, fonttools, filelock, eval-type-backport, dill, cycler, colorlog, charset_normalizer, certifi, attrs, async-timeout, annotated-types, aiohappyeyeballs, absl-py, yacs, werkzeug, typing-inspection, scipy, requests, python-dateutil, pydantic-core, opencv-python-headless, omegaconf, nvidia-cusparse-cu12, nvidia-cudnn-cu12, numba, multiprocess, multidict, lightning-utilities, jinja2, importlib-resources, importlib-metadata, contourpy, aiosignal, yarl, scikit-learn, pydantic, pandas, nvidia-cusolver-cu12, matplotlib, markdown, hydra_core, huggingface_hub, albucore, torch, tokenizers, tensorboard, seaborn, pynndescent, mmsegmentation, hydra_colorlog, albumentations, aiohttp, umap-learn, transformers, torchvision, torchmetrics, monai, timm, pytorch-lightning, datasets, lightning
+Successfully installed MarkupSafe-3.0.2 PyYAML-6.0.2 absl-py-2.3.1 aiohappyeyeballs-2.6.1 aiohttp-3.12.15 aiosignal-1.4.0 albucore-0.0.24 albumentations-2.0.8 annotated-types-0.7.0 antlr4-python3-runtime-4.9.3 async-timeout-5.0.1 attrs-25.3.0 certifi-2025.8.3 charset_normalizer-3.4.2 colorlog-6.9.0 contourpy-1.3.0 cycler-0.12.1 datasets-2.14.4 dill-0.3.7 eval-type-backport-0.2.2 filelock-3.18.0 fonttools-4.59.0 frozenlist-1.7.0 fsspec-2025.7.0 ftfy-6.3.1 grpcio-1.74.0 hausdorff-0.2.6 hf-xet-1.1.5 huggingface_hub-0.34.3 hydra_colorlog-1.2.0 hydra_core-1.3.2 idna-3.10 importlib-metadata-8.7.0 importlib-resources-6.5.2 jinja2-3.1.6 joblib-1.5.1 kiwisolver-1.4.7 lightning-2.5.2 lightning-utilities-0.15.0 llvmlite-0.43.0 markdown-3.8.2 matplotlib-3.9.4 mmsegmentation-1.2.2 monai-1.5.0 mpmath-1.3.0 multidict-6.6.3 multiprocess-0.70.15 networkx-3.2.1 numba-0.60.0 numpy-2.0.2 nvidia-cublas-cu12-12.4.5.8 nvidia-cuda-cupti-cu12-12.4.127 nvidia-cuda-nvrtc-cu12-12.4.127 nvidia-cuda-runtime-cu12-12.4.127 nvidia-cudnn-cu12-9.1.0.70 nvidia-cufft-cu12-11.2.1.3 nvidia-curand-cu12-10.3.5.147 nvidia-cusolver-cu12-11.6.1.9 nvidia-cusparse-cu12-12.3.1.170 nvidia-cusparselt-cu12-0.6.2 nvidia-nccl-cu12-2.21.5 nvidia-nvjitlink-cu12-12.4.127 nvidia-nvtx-cu12-12.4.127 omegaconf-2.3.0 opencv-python-headless-4.12.0.88 packaging-25.0 pandas-2.3.1 pillow-11.3.0 prettytable-3.16.0 propcache-0.3.2 protobuf-6.31.1 pyarrow-21.0.0 pydantic-2.11.7 pydantic-core-2.33.2 pynndescent-0.5.13 pyparsing-3.2.3 python-dateutil-2.9.0.post0 pytorch-lightning-2.5.2 pytz-2025.2 regex-2025.7.34 requests-2.32.4 safetensors-0.5.3 scikit-learn-1.6.1 scipy-1.13.1 seaborn-0.13.2 simsimd-6.5.0 six-1.17.0 stringzilla-3.12.5 sympy-1.13.1 tabulate-0.9.0 tensorboard-2.20.0 tensorboard-data-server-0.7.2 termcolor-3.1.0 threadpoolctl-3.6.0 timm-1.0.19 tokenizers-0.21.4 torch-2.6.0 torchmetrics-1.8.0 torchvision-0.21.0 tqdm-4.67.1 transformers-4.54.1 triton-3.2.0 typing-extensions-4.14.1 typing-inspection-0.4.1 tzdata-2025.2 umap-learn-0.5.9.post2 urllib3-2.5.0 wcwidth-0.2.13 werkzeug-3.1.3 xxhash-3.5.0 yacs-0.1.8 yarl-1.20.1 zipp-3.23.0
+(usfm_env_new) guozhong@hc-T640:~/mydirectory/USFM-master$ python main.py experiment=task/$task data=Seg/$dataset data="{batch_size:$batch_size,num_workers:$num_workers}" \
+    model=$model model.model_cfg.backbone.pretrained=$pretrained_path \
+    train="{epochs:$epochs, accumulation_steps:1}" L="{devices:$devices}" tag=USFM_finetune
+Error executing job with overrides: ['experiment=task/Seg', 'data=Seg/toy_dataset', 'data={batch_size:16,num_workers:4}', 'model=Seg/SegVit', 'model.model_cfg.backbone.pretrained=./assets/FMweight/USFM_latest.pth', 'train={epochs:400, accumulation_steps:1}', 'L={devices:4}', 'tag=USFM_finetune']
+Traceback (most recent call last):
+  File "/home/guozhong/mydirectory/USFM-master/main.py", line 23, in <module>
+    main()
+  File "/home/guozhong/miniconda3/envs/usfm_env_new/lib/python3.9/site-packages/hydra/main.py", line 94, in decorated_main
+    _run_hydra(
+  File "/home/guozhong/miniconda3/envs/usfm_env_new/lib/python3.9/site-packages/hydra/_internal/utils.py", line 394, in _run_hydra
+    _run_app(
+  File "/home/guozhong/miniconda3/envs/usfm_env_new/lib/python3.9/site-packages/hydra/_internal/utils.py", line 457, in _run_app
+    run_and_report(
+  File "/home/guozhong/miniconda3/envs/usfm_env_new/lib/python3.9/site-packages/hydra/_internal/utils.py", line 223, in run_and_report
+    raise ex
+  File "/home/guozhong/miniconda3/envs/usfm_env_new/lib/python3.9/site-packages/hydra/_internal/utils.py", line 220, in run_and_report
+    return func()
+  File "/home/guozhong/miniconda3/envs/usfm_env_new/lib/python3.9/site-packages/hydra/_internal/utils.py", line 458, in <lambda>
+    lambda: hydra.run(
+  File "/home/guozhong/miniconda3/envs/usfm_env_new/lib/python3.9/site-packages/hydra/_internal/hydra.py", line 132, in run
+    _ = ret.return_value
+  File "/home/guozhong/miniconda3/envs/usfm_env_new/lib/python3.9/site-packages/hydra/core/utils.py", line 260, in return_value
+    raise self._return_value
+  File "/home/guozhong/miniconda3/envs/usfm_env_new/lib/python3.9/site-packages/hydra/core/utils.py", line 186, in run_job
+    ret.return_value = task_function(task_cfg)
+  File "/home/guozhong/mydirectory/USFM-master/main.py", line 12, in main
+    __import__("usdsgen.trainer", fromlist=[""]), f"{config.task}Trainer"
+  File "/home/guozhong/mydirectory/USFM-master/usdsgen/trainer/__init__.py", line 1, in <module>
+    from .cls_trainer import ClsTrainer
+  File "/home/guozhong/mydirectory/USFM-master/usdsgen/trainer/cls_trainer.py", line 15, in <module>
+    from .basetrainer import BaseTrainer
+  File "/home/guozhong/mydirectory/USFM-master/usdsgen/trainer/basetrainer.py", line 11, in <module>
+    from usdsgen.models import build_model
+  File "/home/guozhong/mydirectory/USFM-master/usdsgen/models/__init__.py", line 1, in <module>
+    from .build import build_model
+  File "/home/guozhong/mydirectory/USFM-master/usdsgen/models/build.py", line 1, in <module>
+    from mmengine.config import Config, ConfigDict
+ModuleNotFoundError: No module named 'mmengine'
+(usfm_env_new) guozhong@hc-T640:~/mydirectory/USFM-master$ ¥
