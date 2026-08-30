@@ -1,0 +1,11 @@
+hydra-core
+lightning
+numpy
+pandas
+torch
+Pillow
+timm
+torchmetrics
+monai
+omegaconf
+mmsegmentation

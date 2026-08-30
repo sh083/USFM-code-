@@ -1,0 +1,5 @@
+# configs/hydra/default.yaml
+defaults:
+  - hydra_logging: default
+  - job_logging: default
+  

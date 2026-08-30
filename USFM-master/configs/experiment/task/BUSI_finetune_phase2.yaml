@@ -1,0 +1,60 @@
+# 阶段2: 强化Malignant训练 - 基于稳定基础，提升malignant召回率
+# 目标: 验证准确率 50-55%，malignant召回率 30%+
+defaults:
+  - _self_
+  - baseconfig
+  - data: Cls/BUSI
+  - model: Cls/vit
+  - train: null
+
+mode: train
+task: Cls
+task_name: finetune/${experiment.task}/${experiment.data.name}/${experiment.model.model_name}/${experiment.tag}
+
+train:
+  epochs: 50
+  base_lr: 1e-4              # 提高学习率，加速收敛
+  lr: 1e-4
+  tag: phase2_malignant_focus
+  layer_decay: 0.65
+  warmup_epochs: 10
+  warmup_lr: 1e-6
+  min_lr: 1e-6
+  weight_decay: 0.01
+  accumulation_steps: 1
+  
+  # 🎯 阶段2: 倾向malignant的Alpha权重
+  use_focal_loss: true
+  focal_gamma: 2.0           # 标准gamma值
+  label_smoothing: 0.1
+  alpha_strategy: "malignant_focus"  # 关注malignant
+  
+  # 早停参数
+  early_stop_patience: 25
+  val_freq: 1
+  
+  # 从阶段1加载 (需要手动修改路径)
+  resume_from: null  # 在运行前手动修改为阶段1最佳checkpoint路径
+  
+  lr_scheduler:
+    name: cosine
+    decay_epochs: 50
+    multisteps: []
+  optimizer:
+    name: adamw
+    eps: 1.0e-8
+    betas: [0.9, 0.999]
+
+# 数据配置
+data:
+  use_weighted_sampler: true
+  augmentation_level: "medium"  # 中等数据增强
+
+L:
+  accelerator: cuda
+  strategy: auto
+  devices: [0]
+  num_nodes: 1
+  precision: "32"
+  use_distributed_sampler: false
+

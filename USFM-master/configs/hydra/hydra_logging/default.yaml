@@ -1,0 +1,9 @@
+hydra:
+  run:
+    dir: ./outputs  # Where the output of experiments will be saved
+  job_logging:
+    level: INFO  # The log level for jobs (can be DEBUG, INFO, etc.)
+    handlers:
+      - type: stream  # Log to console
+      - type: file    # Log to a file
+        filename: ./logs/job.log  # Specify log file location

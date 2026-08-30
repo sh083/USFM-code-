@@ -1,0 +1,8 @@
+job_logging:
+  level: DEBUG  # Set the log level for this specific job.
+  handlers:
+    - type: stream  # Log output to the console.
+    - type: file    # Save logs to a file.
+      filename: ./logs/job_output.log  # Log output file location.
+      
+

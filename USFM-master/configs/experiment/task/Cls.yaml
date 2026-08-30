@@ -1,0 +1,27 @@
+# @package _global_
+defaults:
+  - baseconfig
+  - _self_
+  - data: Cls/BUSI    
+  - model: Cls/vit
+  - train: null
+
+task: Cls
+
+model:
+  num_classes: ${data.num_classes}
+  img_size: ${data.img_size}
+
+train:
+  epochs: 200
+  warmup_epochs: 20
+  base_lr: 1.25e-3
+  warmup_lr: 2.5e-4
+  min_lr: 2.5e-7
+  weight_decay: 0.05
+  layer_decay: 0.65
+  val_freq: 5
+
+print_freq: 100
+save_freq: 20
+tag: debug

@@ -1,0 +1,39 @@
+# 文件路径: configs/baseconfig.yaml
+# 这是最终的、修正后的版本。
+
+model:
+  resume: null
+
+train:
+  start_epoch: 0
+  epochs: 200
+  warmup_epochs: 10
+  weight_decay: 0.05
+  base_lr: 1e-4
+  warmup_lr: 1e-6
+  min_lr: 1e-7
+  clip_grad: 5.0
+  auto_resume: true
+  accumulation_steps: 1
+  use_checkpoint: false
+  layer_decay: 0.75
+  val_freq: 1
+  only_resume_model: false
+  # 🎯 Focal Loss 相关参数（可被具体任务覆盖）
+  alpha_strategy: v3_exact
+  use_focal_loss: true
+  focal_gamma: 2.0
+  label_smoothing: 0.1
+  early_stop_patience: 20
+  lr_scheduler:
+    name: cosine
+  optimizer:
+    name: adamw
+
+output: ${hydra:runtime.output_dir}/outputs
+tag: default
+save_freq: 1
+print_freq: 10
+seed: 42
+eval_mode: false
+

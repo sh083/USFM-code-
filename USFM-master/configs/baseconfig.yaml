@@ -1,0 +1,31 @@
+# 文件路径: configs/baseconfig.yaml
+
+model:
+  resume: null
+
+train:
+  start_epoch: 0
+  epochs: 200
+  warmup_epochs: 20
+  weight_decay: 0.01          # ✅ 降低权重衰减
+  base_lr: 1e-4               # ✅ 设置合理的学习率
+  warmup_lr: 1e-5             # ✅ 提高 warmup 学习率
+  min_lr: 5e-6                # ✅ 设置最小学习率
+  clip_grad: 10.0             # ✅ 放宽梯度裁剪
+  auto_resume: true
+  accumulation_steps: 1
+  use_checkpoint: false
+  layer_decay: 0.85           # ✅ 提高 layer_decay
+  val_freq: 1
+  only_resume_model: false
+  lr_scheduler:
+    name: cosine
+  optimizer:
+    name: adamw
+
+output: ${hydra:runtime.output_dir}/outputs
+tag: default
+save_freq: 1
+print_freq: 10
+seed: 42
+eval_mode: false
