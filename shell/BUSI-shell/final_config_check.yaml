@@ -1,0 +1,95 @@
+L:
+  accelerator: cuda
+  strategy: auto
+  devices: 1
+  num_nodes: 1
+  precision: 16-mixed
+  use_distributed_sampler: false
+data:
+  dataset_path: ./datasets/
+  ds_path: ${data.dataset_path}
+mode: train
+experiment:
+  task: Cls
+  model:
+    model_type: FM
+    model_name: vit
+    num_classes: ${data.num_classes}
+    img_size: ${data.img_size}
+    model_cfg:
+      type: vit
+      pretrained: /home/guozhong/mydirectory/USFM-master/assets/FMweight/USFM_latest.pth
+      backbone:
+        pretrained: /home/guozhong/mydirectory/USFM-master/assets/FMweight/USFM_latest.pth
+    resume: null
+    model:
+      model_name: vit
+      model_type: FM
+      resume: null
+      model_cfg:
+        type: vit
+        num_classes: ${data.num_classes}
+        backbone:
+          pretrained: null
+        name: vit-b
+        in_chans: 3
+        patch_size: 16
+        embed_dim: 768
+        depth: 12
+        num_heads: 12
+        mlp_ratio: 4
+        qkv_bias: true
+        attn_drop_rate: 0.0
+        drop_path_rate: 0.1
+        init_values: 0.1
+        use_abs_pos_emb: false
+        use_rel_pos_bias: true
+        use_shared_rel_pos_bias: false
+        use_mean_pooling: true
+    train:
+      label_smoothing: 0.1
+  train:
+    epochs: 200
+    base_lr: 0.0003
+    tag: BUSI_Cls_finetune
+    start_epoch: 0
+    warmup_epochs: 20
+    weight_decay: 0.05
+    warmup_lr: 5.0e-07
+    min_lr: 0
+    clip_grad: 5.0
+    auto_resume: true
+    accumulation_steps: 0
+    use_checkpoint: false
+    layer_decay: 1.0
+    val_freq: 1
+    only_resume_model: false
+    lr_scheduler:
+      name: cosine
+    optimizer:
+      name: adamw
+  L:
+    devices:
+    - 0
+  output: ${hydra:runtime.output_dir}/outputs
+  tag: default
+  save_freq: 1
+  print_freq: 10
+  seed: 42
+  eval_mode: false
+  task_name: finetune/${task}/${data.name}/${model.model_name}/${tag}
+  data:
+    name: BUSI
+    type: cls_imagenet
+    dataset: imagenet
+    data_path: /home/guozhong/mydirectory/USFM-master/datasets/Cls/BUSI
+    train: /home/guozhong/mydirectory/USFM-master/datasets/BUSI_with_GT
+    val: /home/guozhong/mydirectory/USFM-master/datasets/BUSI_with_GT
+    test: /home/guozhong/mydirectory/USFM-master/datasets/BUSI_with_GT
+    num_classes: 3
+    img_size: 224
+    interpolation: bicubic
+    batch_size: 8
+    num_workers: 4
+    pin_memory: true
+    train_ratio: 1.0

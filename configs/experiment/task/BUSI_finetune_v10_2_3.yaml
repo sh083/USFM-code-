@@ -1,0 +1,54 @@
+# V10.2.3: 微调Focal Gamma寻找最佳平衡点
+defaults:
+  - baseconfig
+  - data: Cls/BUSI
+  - model: Cls/vit
+  - _self_
+
+mode: train
+task: Cls
+task_name: finetune/${experiment.task}/${experiment.data.name}/${experiment.model.model_name}/${experiment.tag}
+
+train:
+  epochs: 200
+  base_lr: 1e-4
+  lr: 1e-4
+  tag: v10_2_3_gamma_4_5
+  layer_decay: 0.65
+  warmup_epochs: 10
+  warmup_lr: 1e-6
+  min_lr: 1e-6
+  weight_decay: 0.01
+  accumulation_steps: 1
+  clip_grad: 5.0
+  auto_resume: true
+  use_checkpoint: false
+  only_resume_model: false
+  start_epoch: 0
+  val_freq: 1
+  # 🎯 V10.2.3: Focal Gamma 4.5 寻找平衡点
+  alpha_strategy: v10_2_1_malignant_focus
+  use_focal_loss: true
+  focal_gamma: 4.5  # 从5.0降到4.5
+  label_smoothing: 0.1
+  early_stop_patience: 30
+  
+  lr_scheduler:
+    name: cosine
+    decay_epochs: 200
+    multisteps: []
+  optimizer:
+    name: adamw
+    eps: 1.0e-8
+    betas: [0.9, 0.999]
+
+data:
+  use_weighted_sampler: true
+
+L:
+  accelerator: cuda
+  strategy: auto
+  devices: [0]
+  num_nodes: 1
+  precision: "32"
+  use_distributed_sampler: false

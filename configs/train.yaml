@@ -1,0 +1,16 @@
+defaults:
+  - _self_
+
+L:
+  accelerator: cuda
+  strategy: auto
+  devices: 1
+  num_nodes: 1
+  precision: 16-mixed
+  use_distributed_sampler: false
+
+data:
+  dataset_path: ./datasets/
+  ds_path: ${data.dataset_path}
+
+mode: train

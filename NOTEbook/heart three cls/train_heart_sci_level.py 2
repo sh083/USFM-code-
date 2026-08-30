@@ -1,0 +1,1044 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# filepath: /home/data/t180639/mydirectory/USFM-master/train_heart_sci_level.py
+"""
+============================================================================
+SCI-Level 两阶段层级分类训练脚本 V2 (修复版)
+============================================================================
+核心修复:
+  1. Stage 2 冻结 backbone 前几层，防止破坏 Stage 1 学到的特征
+  2. 分别保存两个阶段的 backbone+head 快照，推理时正确合并
+  3. Stage 2 渐进式解冻 (Progressive Unfreezing)
+  4. 级联推理使用各自阶段的最佳 backbone 快照
+
+创新点:
+  1. 两阶段层级分类 (Hierarchical Classification)
+  2. CBAM 注意力机制 (Channel + Spatial Attention)
+  3. MixUp + CutMix 高阶数据增强
+  4. EMA 权重平滑 + CosineAnnealingWarmRestarts
+  5. Focal Loss + Label Smoothing
+  6. SCI 级评估: AUC-ROC, Sensitivity, Specificity
+============================================================================
+"""
+
+import os
+import sys
+import copy
+import json
+import time
+import random
+import warnings
+from collections import OrderedDict, Counter
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import torch.optim as optim
+from torch.utils.data import Dataset, DataLoader
+from torchvision import transforms
+from PIL import Image
+from sklearn.metrics import (
+    accuracy_score, precision_recall_fscore_support, confusion_matrix,
+    roc_auc_score, roc_curve
+)
+from tqdm import tqdm
+
+warnings.filterwarnings('ignore')
+
+
+# ============================================================================
+# 第一部分: 核心组件
+# ============================================================================
+
+class ChannelAttention(nn.Module):
+    def __init__(self, in_channels, reduction=16):
+        super().__init__()
+        mid = max(in_channels // reduction, 8)
+        self.shared_mlp = nn.Sequential(
+            nn.Linear(in_channels, mid, bias=False),
+            nn.ReLU(inplace=True),
+            nn.Linear(mid, in_channels, bias=False)
+        )
+        self.sigmoid = nn.Sigmoid()
+
+    def forward(self, x):
+        if x.dim() == 4:
+            b, c, _, _ = x.size()
+            avg_pool = F.adaptive_avg_pool2d(x, 1).view(b, c)
+            max_pool = F.adaptive_max_pool2d(x, 1).view(b, c)
+            avg_out = self.shared_mlp(avg_pool)
+            max_out = self.shared_mlp(max_pool)
+            weight = self.sigmoid(avg_out + max_out).view(b, c, 1, 1)
+            return x * weight
+        else:
+            avg_out = self.shared_mlp(x)
+            weight = self.sigmoid(avg_out)
+            return x * weight
+
+
+class SpatialAttention(nn.Module):
+    def __init__(self, kernel_size=7):
+        super().__init__()
+        padding = kernel_size // 2
+        self.conv = nn.Conv2d(2, 1, kernel_size, padding=padding, bias=False)
+        self.bn = nn.BatchNorm2d(1)
+        self.sigmoid = nn.Sigmoid()
+
+    def forward(self, x):
+        avg_out = torch.mean(x, dim=1, keepdim=True)
+        max_out, _ = torch.max(x, dim=1, keepdim=True)
+        combined = torch.cat([avg_out, max_out], dim=1)
+        attention = self.sigmoid(self.bn(self.conv(combined)))
+        return x * attention
+
+
+class CBAM(nn.Module):
+    def __init__(self, in_channels, reduction=16, kernel_size=7):
+        super().__init__()
+        self.channel_attention = ChannelAttention(in_channels, reduction)
+        self.spatial_attention = SpatialAttention(kernel_size)
+
+    def forward(self, x):
+        x = self.channel_attention(x)
+        x = self.spatial_attention(x)
+        return x
+
+
+class FocalLoss(nn.Module):
+    def __init__(self, alpha=None, gamma=2.0, label_smoothing=0.1):
+        super().__init__()
+        self.alpha = alpha
+        self.gamma = gamma
+        self.smoothing = label_smoothing
+
+    def forward(self, inputs, targets):
+        n_classes = inputs.size(1)
+        with torch.no_grad():
+            smooth_targets = torch.full_like(inputs, self.smoothing / (n_classes - 1))
+            smooth_targets.scatter_(1, targets.unsqueeze(1), 1.0 - self.smoothing)
+
+        log_prob = F.log_softmax(inputs, dim=1)
+        prob = torch.exp(log_prob)
+        focal_weight = (1 - prob) ** self.gamma
+        loss = -(focal_weight * smooth_targets * log_prob).sum(dim=1)
+
+        if self.alpha is not None:
+            alpha_t = self.alpha[targets]
+            loss = alpha_t * loss
+        return loss.mean()
+
+
+class EMA:
+    def __init__(self, model, decay=0.999):
+        self.model = model
+        self.decay = decay
+        self.shadow = {}
+        self.backup = {}
+        self._register()
+
+    def _register(self):
+        for name, param in self.model.named_parameters():
+            if param.requires_grad:
+                self.shadow[name] = param.data.clone()
+
+    @torch.no_grad()
+    def update(self):
+        for name, param in self.model.named_parameters():
+            if param.requires_grad and name in self.shadow:
+                new_avg = self.decay * self.shadow[name] + (1.0 - self.decay) * param.data
+                self.shadow[name] = new_avg.clone()
+
+    def apply_shadow(self):
+        for name, param in self.model.named_parameters():
+            if param.requires_grad and name in self.shadow:
+                self.backup[name] = param.data.clone()
+                param.data = self.shadow[name].clone()
+
+    def restore(self):
+        for name, param in self.model.named_parameters():
+            if param.requires_grad and name in self.backup:
+                param.data = self.backup[name].clone()
+        self.backup = {}
+
+
+def mixup_data(x, y, alpha=0.4):
+    lam = np.random.beta(alpha, alpha) if alpha > 0 else 1.0
+    batch_size = x.size(0)
+    index = torch.randperm(batch_size, device=x.device)
+    mixed_x = lam * x + (1 - lam) * x[index]
+    y_a, y_b = y, y[index]
+    return mixed_x, y_a, y_b, lam
+
+
+def cutmix_data(x, y, alpha=1.0):
+    lam = np.random.beta(alpha, alpha) if alpha > 0 else 1.0
+    batch_size = x.size(0)
+    index = torch.randperm(batch_size, device=x.device)
+    _, _, h, w = x.shape
+    cut_ratio = np.sqrt(1 - lam)
+    cut_h = int(h * cut_ratio)
+    cut_w = int(w * cut_ratio)
+    cy = np.random.randint(h)
+    cx = np.random.randint(w)
+    y1 = np.clip(cy - cut_h // 2, 0, h)
+    y2 = np.clip(cy + cut_h // 2, 0, h)
+    x1 = np.clip(cx - cut_w // 2, 0, w)
+    x2 = np.clip(cx + cut_w // 2, 0, w)
+    mixed_x = x.clone()
+    mixed_x[:, :, y1:y2, x1:x2] = x[index, :, y1:y2, x1:x2]
+    lam = 1 - (y2 - y1) * (x2 - x1) / (h * w)
+    y_a, y_b = y, y[index]
+    return mixed_x, y_a, y_b, lam
+
+
+def mixed_criterion(criterion, pred, y_a, y_b, lam):
+    return lam * criterion(pred, y_a) + (1 - lam) * criterion(pred, y_b)
+
+
+# ============================================================================
+# 第二部分: 数据集
+# ============================================================================
+
+class HeartUltrasoundDataset(Dataset):
+    def __init__(self, data_dir, transform=None, mode='3class'):
+        self.data_dir = data_dir
+        self.transform = transform
+        self.mode = mode
+        self.samples = []
+        self.labels = []
+        self._load_dataset()
+
+    def _load_dataset(self):
+        raw_samples = []
+        for class_name in ['normal', 'simple', 'complex']:
+            class_dir = os.path.join(self.data_dir, class_name)
+            if not os.path.exists(class_dir):
+                print(f"  ⚠️  目录不存在: {class_dir}")
+                continue
+            for patient_folder in sorted(os.listdir(class_dir)):
+                patient_path = os.path.join(class_dir, patient_folder)
+                if not os.path.isdir(patient_path):
+                    continue
+                for img_file in sorted(os.listdir(patient_path)):
+                    if img_file.lower().endswith(('.jpg', '.png', '.jpeg', '.bmp', '.tiff')):
+                        img_path = os.path.join(patient_path, img_file)
+                        raw_samples.append((img_path, class_name))
+
+        for path, cls_name in raw_samples:
+            if self.mode == '3class':
+                label_map = {'normal': 0, 'simple': 1, 'complex': 2}
+                self.samples.append(path)
+                self.labels.append(label_map[cls_name])
+            elif self.mode == 'binary_screening':
+                label = 0 if cls_name == 'normal' else 1
+                self.samples.append(path)
+                self.labels.append(label)
+            elif self.mode == 'binary_diagnosis':
+                if cls_name == 'normal':
+                    continue
+                label = 0 if cls_name == 'simple' else 1
+                self.samples.append(path)
+                self.labels.append(label)
+
+        counts = Counter(self.labels)
+        print(f"  ✓ [{self.mode}] 加载 {len(self.samples)} 样本, 分布: {dict(sorted(counts.items()))}")
+
+    def __len__(self):
+        return len(self.samples)
+
+    def __getitem__(self, idx):
+        img_path = self.samples[idx]
+        label = self.labels[idx]
+        image = Image.open(img_path).convert('RGB')
+        if self.transform:
+            image = self.transform(image)
+        return image, label
+
+
+# ============================================================================
+# 第三部分: 模型 (双 backbone 架构 — 核心修复)
+# ============================================================================
+
+class USFMBackbone(nn.Module):
+    """USFM 预训练 ResNet50 + CBAM"""
+    def __init__(self, usfm_weights_path=None, name=""):
+        super().__init__()
+        from torchvision.models import resnet50
+        self.backbone = resnet50(weights=None)
+        self.name = name
+
+        if usfm_weights_path and os.path.exists(usfm_weights_path):
+            try:
+                print(f"  [{name}] 加载 USFM 权重: {usfm_weights_path}")
+                ckpt = torch.load(usfm_weights_path, map_location='cpu', weights_only=False)
+                if isinstance(ckpt, dict):
+                    for key in ['model', 'state_dict', 'model_state_dict']:
+                        if key in ckpt:
+                            ckpt = ckpt[key]
+                            break
+                new_sd = {}
+                for k, v in ckpt.items():
+                    new_key = k.replace('module.', '').replace('backbone.', '').replace('encoder.', '')
+                    new_sd[new_key] = v
+                missing, unexpected = self.backbone.load_state_dict(new_sd, strict=False)
+                print(f"  [{name}] ✓ USFM 权重加载完成 (缺失: {len(missing)}, 意外: {len(unexpected)})")
+            except Exception as e:
+                print(f"  [{name}] ⚠️  USFM 权重加载失败: {e}")
+
+        self.num_features = self.backbone.fc.in_features
+        self.backbone.fc = nn.Identity()
+        self.cbam3 = CBAM(1024, reduction=16, kernel_size=7)
+        self.cbam4 = CBAM(2048, reduction=16, kernel_size=7)
+
+    def forward(self, x):
+        x = self.backbone.conv1(x)
+        x = self.backbone.bn1(x)
+        x = self.backbone.relu(x)
+        x = self.backbone.maxpool(x)
+        x = self.backbone.layer1(x)
+        x = self.backbone.layer2(x)
+        x = self.backbone.layer3(x)
+        x = self.cbam3(x)
+        x = self.backbone.layer4(x)
+        x = self.cbam4(x)
+        x = self.backbone.avgpool(x)
+        return torch.flatten(x, 1)
+
+
+class ClassifierHead(nn.Module):
+    def __init__(self, in_features=2048, num_classes=2, dropout_rates=(0.5, 0.3, 0.2)):
+        super().__init__()
+        self.head = nn.Sequential(
+            nn.Dropout(dropout_rates[0]),
+            nn.Linear(in_features, 512),
+            nn.GELU(),
+            nn.BatchNorm1d(512),
+            nn.Dropout(dropout_rates[1]),
+            nn.Linear(512, 256),
+            nn.GELU(),
+            nn.BatchNorm1d(256),
+            nn.Dropout(dropout_rates[2]),
+            nn.Linear(256, num_classes)
+        )
+
+    def forward(self, x):
+        return self.head(x)
+
+
+class ScreeningModel(nn.Module):
+    """Stage 1: Normal vs Abnormal (独立模型)"""
+    def __init__(self, usfm_weights_path=None):
+        super().__init__()
+        self.backbone = USFMBackbone(usfm_weights_path, name="Screening")
+        self.head = ClassifierHead(
+            self.backbone.num_features, num_classes=2,
+            dropout_rates=(0.4, 0.2, 0.1)
+        )
+
+    def forward(self, x):
+        features = self.backbone(x)
+        return self.head(features)
+
+
+class DiagnosisModel(nn.Module):
+    """Stage 2: Simple vs Complex (独立模型)"""
+    def __init__(self, usfm_weights_path=None):
+        super().__init__()
+        self.backbone = USFMBackbone(usfm_weights_path, name="Diagnosis")
+        self.head = ClassifierHead(
+            self.backbone.num_features, num_classes=2,
+            dropout_rates=(0.5, 0.3, 0.2)
+        )
+
+    def forward(self, x):
+        features = self.backbone(x)
+        return self.head(features)
+
+    def freeze_backbone_layers(self, freeze_until='layer2'):
+        """
+        渐进式冻结: 冻结 backbone 的浅层
+        freeze_until: 'layer1', 'layer2', 'layer3', 'all'
+        """
+        layers_to_freeze = []
+        if freeze_until in ('layer1', 'layer2', 'layer3', 'all'):
+            layers_to_freeze.extend([
+                self.backbone.backbone.conv1,
+                self.backbone.backbone.bn1,
+                self.backbone.backbone.layer1
+            ])
+        if freeze_until in ('layer2', 'layer3', 'all'):
+            layers_to_freeze.append(self.backbone.backbone.layer2)
+        if freeze_until in ('layer3', 'all'):
+            layers_to_freeze.append(self.backbone.backbone.layer3)
+            layers_to_freeze.append(self.backbone.cbam3)
+        if freeze_until == 'all':
+            layers_to_freeze.append(self.backbone.backbone.layer4)
+            layers_to_freeze.append(self.backbone.cbam4)
+
+        frozen_count = 0
+        for layer in layers_to_freeze:
+            for param in layer.parameters():
+                param.requires_grad = False
+                frozen_count += 1
+
+        return frozen_count
+
+    def unfreeze_all(self):
+        """解冻所有层"""
+        for param in self.parameters():
+            param.requires_grad = True
+
+
+# ============================================================================
+# 第四部分: 数据增强
+# ============================================================================
+
+def get_transforms(img_size=384, is_train=True):
+    if is_train:
+        return transforms.Compose([
+            transforms.Resize((img_size + 32, img_size + 32)),
+            transforms.RandomCrop(img_size),
+            transforms.RandomHorizontalFlip(p=0.5),
+            transforms.RandomVerticalFlip(p=0.15),
+            transforms.RandomRotation(degrees=10),
+            transforms.RandomAffine(degrees=0, translate=(0.05, 0.05), scale=(0.95, 1.05)),
+            transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.15, hue=0.03),
+            transforms.RandomGrayscale(p=0.05),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+            transforms.RandomErasing(p=0.2, scale=(0.02, 0.1), ratio=(0.3, 3.3)),
+        ])
+    else:
+        return transforms.Compose([
+            transforms.Resize((img_size, img_size)),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+        ])
+
+
+# ============================================================================
+# 第五部分: 训练与评估
+# ============================================================================
+
+def train_one_epoch(model, dataloader, criterion, optimizer, device,
+                    ema=None, use_augmix=True, augmix_alpha=0.4):
+    model.train()
+    running_loss = 0.0
+    all_preds, all_labels = [], []
+
+    pbar = tqdm(dataloader, desc='训练中', mininterval=30.0)
+    for images, labels in pbar:
+        images = images.to(device)
+        labels = labels.to(device)
+        optimizer.zero_grad()
+
+        if use_augmix:
+            r = random.random()
+            if r < 0.4:
+                images_aug, y_a, y_b, lam = mixup_data(images, labels, alpha=augmix_alpha)
+                outputs = model(images_aug)
+                loss = mixed_criterion(criterion, outputs, y_a, y_b, lam)
+            elif r < 0.6:
+                images_aug, y_a, y_b, lam = cutmix_data(images, labels, alpha=1.0)
+                outputs = model(images_aug)
+                loss = mixed_criterion(criterion, outputs, y_a, y_b, lam)
+            else:
+                r = 1.0  # 标记为非augmix
+                outputs = model(images)
+                loss = criterion(outputs, labels)
+        else:
+            r = 1.0
+            outputs = model(images)
+            loss = criterion(outputs, labels)
+
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+        optimizer.step()
+
+        if ema is not None:
+            ema.update()
+
+        running_loss += loss.item()
+
+        with torch.no_grad():
+            # 用原始数据计算准确率
+            if use_augmix and r < 0.6:
+                orig_outputs = model(images)
+                preds = torch.argmax(orig_outputs, dim=1)
+            else:
+                preds = torch.argmax(outputs, dim=1)
+            all_preds.extend(preds.cpu().numpy())
+            all_labels.extend(labels.cpu().numpy())
+
+        current_acc = accuracy_score(all_labels, all_preds)
+        pbar.set_postfix({'loss': f'{loss.item():.4f}', 'acc': f'{current_acc*100:.1f}%'}, refresh=False)
+
+    epoch_loss = running_loss / len(dataloader)
+    epoch_acc = accuracy_score(all_labels, all_preds)
+    return epoch_loss, epoch_acc
+
+
+@torch.no_grad()
+def evaluate_model(model, dataloader, criterion, device):
+    model.eval()
+    running_loss = 0.0
+    all_preds, all_labels, all_probs = [], [], []
+
+    for images, labels in tqdm(dataloader, desc='评估中', mininterval=30.0):
+        images = images.to(device)
+        labels = labels.to(device)
+        outputs = model(images)
+        loss = criterion(outputs, labels)
+        running_loss += loss.item()
+        probs = F.softmax(outputs, dim=1)
+        preds = torch.argmax(outputs, dim=1)
+        all_preds.extend(preds.cpu().numpy())
+        all_labels.extend(labels.cpu().numpy())
+        all_probs.extend(probs.cpu().numpy())
+
+    all_labels = np.array(all_labels)
+    all_preds = np.array(all_preds)
+    all_probs = np.array(all_probs)
+
+    epoch_loss = running_loss / len(dataloader)
+    acc = accuracy_score(all_labels, all_preds)
+    precision, recall, f1, _ = precision_recall_fscore_support(
+        all_labels, all_preds, average='macro', zero_division=0
+    )
+    cm = confusion_matrix(all_labels, all_preds)
+    n_classes = all_probs.shape[1]
+    per_class_recall = cm.diagonal() / (cm.sum(axis=1) + 1e-8)
+    per_class_precision = cm.diagonal() / (cm.sum(axis=0) + 1e-8)
+
+    specificities = []
+    for c in range(n_classes):
+        tp = cm[c, c]; fn = cm[c].sum() - tp
+        fp = cm[:, c].sum() - tp; tn = cm.sum() - tp - fn - fp
+        specificities.append(tn / (tn + fp + 1e-8))
+
+    try:
+        if n_classes == 2:
+            auc = roc_auc_score(all_labels, all_probs[:, 1])
+            auc_per = [auc, auc]
+        else:
+            auc = roc_auc_score(all_labels, all_probs, multi_class='ovr', average='macro')
+            auc_per = [roc_auc_score((all_labels == c).astype(int), all_probs[:, c]) for c in range(n_classes)]
+    except:
+        auc = 0.0; auc_per = [0.0] * n_classes
+
+    return {
+        'loss': epoch_loss, 'acc': acc, 'precision': precision,
+        'recall': recall, 'f1': f1, 'auc_macro': auc,
+        'auc_per_class': auc_per, 'confusion_matrix': cm,
+        'per_class_recall': per_class_recall,
+        'per_class_precision': per_class_precision,
+        'specificities': np.array(specificities),
+        'all_labels': all_labels, 'all_preds': all_preds, 'all_probs': all_probs,
+    }
+
+
+def print_stage_metrics(metrics, stage_name, class_names, log_fn):
+    log_fn(f"\n{'='*70}")
+    log_fn(f"📊 {stage_name}")
+    log_fn(f"{'='*70}")
+    log_fn(f"  Accuracy:    {metrics['acc']:.4f} ({metrics['acc']*100:.2f}%)")
+    log_fn(f"  Macro F1:    {metrics['f1']:.4f}")
+    log_fn(f"  Macro AUC:   {metrics['auc_macro']:.4f}")
+    log_fn(f"  Macro Prec:  {metrics['precision']:.4f}")
+    log_fn(f"  Macro Recall:{metrics['recall']:.4f}")
+
+    log_fn(f"\n  {'类别':<16} {'Recall(Sens)':<16} {'Precision':<16} {'Specificity':<16} {'AUC':<10}")
+    log_fn(f"  {'-'*74}")
+    for i, name in enumerate(class_names):
+        log_fn(f"  {name:<16} "
+               f"{metrics['per_class_recall'][i]:.4f} ({metrics['per_class_recall'][i]*100:.1f}%)   "
+               f"{metrics['per_class_precision'][i]:.4f} ({metrics['per_class_precision'][i]*100:.1f}%)   "
+               f"{metrics['specificities'][i]:.4f} ({metrics['specificities'][i]*100:.1f}%)   "
+               f"{metrics['auc_per_class'][i]:.4f}")
+
+    log_fn(f"\n  混淆矩阵:")
+    header = "  " + " " * 14 + "".join([f"{'预测'+n:<14}" for n in class_names])
+    log_fn(header)
+    for i, name in enumerate(class_names):
+        row = f"  {'真实'+name:<14}" + "".join([f"{metrics['confusion_matrix'][i,j]:<14d}" for j in range(len(class_names))])
+        log_fn(row)
+
+
+# ============================================================================
+# 第六部分: 单阶段训练
+# ============================================================================
+
+def train_single_stage(model, train_loader, val_loader, config, device,
+                       stage_name, class_names, log_fn, save_dir,
+                       criterion, base_lr, num_epochs, freeze_config=None):
+    """
+    训练单个独立模型
+    freeze_config: 渐进式解冻配置, 例如:
+      {'phase1': {'freeze_until': 'layer2', 'epochs': 30},
+       'phase2': {'freeze_until': 'layer1', 'epochs': 30},
+       'phase3': {'freeze_until': None, 'epochs': 40}}
+    """
+    log_fn(f"\n{'#'*80}")
+    log_fn(f"# 🚀 {stage_name}")
+    log_fn(f"# 类别: {class_names}")
+    log_fn(f"{'#'*80}")
+
+    val_criterion = nn.CrossEntropyLoss()
+    best_val_f1 = 0.0
+    patience_counter = 0
+    global_epoch = 0
+    history = {'train_loss': [], 'train_acc': [], 'val_loss': [],
+               'val_acc': [], 'val_f1': [], 'val_auc': [], 'lr': []}
+
+    # 如果有渐进式解冻配置
+    if freeze_config:
+        phases = list(freeze_config.values())
+    else:
+        phases = [{'freeze_until': None, 'epochs': num_epochs}]
+
+    for phase_idx, phase in enumerate(phases):
+        freeze_until = phase.get('freeze_until', None)
+        phase_epochs = phase.get('epochs', num_epochs)
+
+        # 冻结/解冻
+        if hasattr(model, 'unfreeze_all'):
+            model.unfreeze_all()
+        if freeze_until and hasattr(model, 'freeze_backbone_layers'):
+            frozen = model.freeze_backbone_layers(freeze_until)
+            log_fn(f"\n  🧊 Phase {phase_idx+1}: 冻结到 {freeze_until} ({frozen} 参数)")
+        else:
+            log_fn(f"\n  🔥 Phase {phase_idx+1}: 全部解冻")
+
+        # 统计可训练参数
+        trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+        total = sum(p.numel() for p in model.parameters())
+        log_fn(f"  可训练: {trainable:,} / {total:,} ({trainable/total*100:.1f}%)")
+
+        # 根据phase调整学习率
+        phase_lr = base_lr * (0.5 ** phase_idx)  # 每个phase降低一半
+
+        # 只优化可训练参数
+        trainable_params = [p for p in model.parameters() if p.requires_grad]
+        optimizer = optim.AdamW(trainable_params, lr=phase_lr, weight_decay=config['weight_decay'])
+
+        scheduler = optim.lr_scheduler.CosineAnnealingWarmRestarts(
+            optimizer, T_0=max(phase_epochs // 3, 5), T_mult=2, eta_min=1e-7
+        )
+
+        ema = EMA(model, decay=config['ema_decay'])
+
+        for epoch in range(phase_epochs):
+            global_epoch += 1
+            current_lr = optimizer.param_groups[0]['lr']
+
+            train_loss, train_acc = train_one_epoch(
+                model, train_loader, criterion, optimizer, device,
+                ema=ema, use_augmix=config['use_augmix'],
+                augmix_alpha=config['mixup_alpha']
+            )
+            scheduler.step()
+
+            ema.apply_shadow()
+            val_metrics = evaluate_model(model, val_loader, val_criterion, device)
+            ema.restore()
+
+            history['train_loss'].append(train_loss)
+            history['train_acc'].append(train_acc)
+            history['val_loss'].append(val_metrics['loss'])
+            history['val_acc'].append(val_metrics['acc'])
+            history['val_f1'].append(val_metrics['f1'])
+            history['val_auc'].append(val_metrics['auc_macro'])
+            history['lr'].append(current_lr)
+
+            log_fn(f"Epoch {global_epoch} [Phase{phase_idx+1}] (lr={current_lr:.2e})")
+            log_fn(f"  训练 - Loss: {train_loss:.4f}, Acc: {train_acc:.4f}")
+            log_fn(f"  验证 - Acc: {val_metrics['acc']:.4f}, F1: {val_metrics['f1']:.4f}, "
+                   f"AUC: {val_metrics['auc_macro']:.4f}")
+            log_fn(f"  Recall:    {', '.join([f'{n}={v:.4f}' for n, v in zip(class_names, val_metrics['per_class_recall'])])}")
+            log_fn(f"  Precision: {', '.join([f'{n}={v:.4f}' for n, v in zip(class_names, val_metrics['per_class_precision'])])}")
+
+            if val_metrics['f1'] > best_val_f1:
+                best_val_f1 = val_metrics['f1']
+                ema.apply_shadow()
+                torch.save({
+                    'epoch': global_epoch,
+                    'model_state_dict': model.state_dict(),
+                    'best_f1': best_val_f1,
+                    'phase': phase_idx + 1,
+                }, os.path.join(save_dir, f'best_{stage_name}.pth'))
+                ema.restore()
+                log_fn(f"  ✅ 保存最佳 (F1: {best_val_f1:.4f})")
+                patience_counter = 0
+            else:
+                patience_counter += 1
+
+            log_fn("")
+
+            if patience_counter >= config['early_stopping_patience']:
+                log_fn(f"  🛑 Early stopping at epoch {global_epoch}")
+                break
+
+        # phase 结束后重置 patience
+        if patience_counter < config['early_stopping_patience']:
+            patience_counter = max(0, patience_counter - 5)
+
+    # 加载最佳
+    best_ckpt = torch.load(os.path.join(save_dir, f'best_{stage_name}.pth'), weights_only=False)
+    model.load_state_dict(best_ckpt['model_state_dict'])
+    log_fn(f"\n✓ 加载最佳 {stage_name} 模型 (Epoch {best_ckpt['epoch']}, F1: {best_ckpt['best_f1']:.4f})")
+
+    with open(os.path.join(save_dir, f'history_{stage_name}.json'), 'w') as f:
+        json.dump(history, f, indent=4)
+
+    return model, history
+
+
+# ============================================================================
+# 第七部分: 两阶段级联推理
+# ============================================================================
+
+@torch.no_grad()
+def hierarchical_inference(screening_model, diagnosis_model, dataloader, device):
+    """两阶段级联推理 (使用两个独立模型)"""
+    screening_model.eval()
+    diagnosis_model.eval()
+
+    all_final_preds = []
+    all_final_probs = []
+    all_true_labels = []
+
+    # 统计推理信息
+    screen_normal_count = 0
+    screen_abnormal_count = 0
+
+    for images, labels in tqdm(dataloader, desc='层级推理', mininterval=30.0):
+        images = images.to(device)
+        batch_size = images.size(0)
+
+        # Stage 1: Screening
+        screen_logits = screening_model(images)
+        screen_probs = F.softmax(screen_logits, dim=1)
+        p_normal = screen_probs[:, 0]
+        p_abnormal = screen_probs[:, 1]
+
+        # Stage 2: Diagnosis
+        diag_logits = diagnosis_model(images)
+        diag_probs = F.softmax(diag_logits, dim=1)
+        p_simple_given_abn = diag_probs[:, 0]
+        p_complex_given_abn = diag_probs[:, 1]
+
+        # 联合概率
+        three_class_probs = torch.stack([
+            p_normal,
+            p_abnormal * p_simple_given_abn,
+            p_abnormal * p_complex_given_abn
+        ], dim=1)
+
+        three_class_probs = three_class_probs / (three_class_probs.sum(dim=1, keepdim=True) + 1e-8)
+        final_preds = torch.argmax(three_class_probs, dim=1)
+
+        # 统计
+        screen_preds = torch.argmax(screen_logits, dim=1)
+        screen_normal_count += (screen_preds == 0).sum().item()
+        screen_abnormal_count += (screen_preds == 1).sum().item()
+
+        all_final_preds.extend(final_preds.cpu().numpy())
+        all_final_probs.extend(three_class_probs.cpu().numpy())
+        all_true_labels.extend(labels.cpu().numpy())
+
+    print(f"  Screening 统计: Normal={screen_normal_count}, Abnormal={screen_abnormal_count}")
+
+    return np.array(all_true_labels), np.array(all_final_preds), np.array(all_final_probs)
+
+
+def evaluate_hierarchical(true_labels, pred_labels, pred_probs, class_names, log_fn):
+    acc = accuracy_score(true_labels, pred_labels)
+    precision, recall, f1, _ = precision_recall_fscore_support(
+        true_labels, pred_labels, average='macro', zero_division=0
+    )
+    cm = confusion_matrix(true_labels, pred_labels, labels=[0, 1, 2])
+    per_class_recall = cm.diagonal() / (cm.sum(axis=1) + 1e-8)
+    per_class_precision = cm.diagonal() / (cm.sum(axis=0) + 1e-8)
+
+    specificities = []
+    for c in range(3):
+        tp = cm[c, c]; fn = cm[c].sum() - tp
+        fp = cm[:, c].sum() - tp; tn = cm.sum() - tp - fn - fp
+        specificities.append(tn / (tn + fp + 1e-8))
+
+    try:
+        auc_macro = roc_auc_score(true_labels, pred_probs, multi_class='ovr', average='macro')
+        auc_per_class = []
+        for c in range(3):
+            binary_labels = (true_labels == c).astype(int)
+            auc_per_class.append(roc_auc_score(binary_labels, pred_probs[:, c]))
+    except:
+        auc_macro = 0.0
+        auc_per_class = [0.0, 0.0, 0.0]
+
+    log_fn(f"\n{'='*80}")
+    log_fn(f"🏆 最终三分类测试结果 (两阶段层级推理)")
+    log_fn(f"{'='*80}")
+    log_fn(f"  Overall Accuracy:     {acc:.4f} ({acc*100:.2f}%)")
+    log_fn(f"  Macro Precision:      {precision:.4f} ({precision*100:.2f}%)")
+    log_fn(f"  Macro Recall:         {recall:.4f} ({recall*100:.2f}%)")
+    log_fn(f"  Macro F1-Score:       {f1:.4f}")
+    log_fn(f"  Macro AUC-ROC (OVR):  {auc_macro:.4f}")
+
+    log_fn(f"\n  📈 每类详细指标:")
+    log_fn(f"  {'类别':<22} {'Sensitivity':<16} {'Specificity':<16} {'Precision':<16} {'AUC':<10}")
+    log_fn(f"  {'-'*80}")
+    for i, name in enumerate(class_names):
+        log_fn(f"  {name:<22} "
+               f"{per_class_recall[i]:.4f} ({per_class_recall[i]*100:.1f}%)   "
+               f"{specificities[i]:.4f} ({specificities[i]*100:.1f}%)   "
+               f"{per_class_precision[i]:.4f} ({per_class_precision[i]*100:.1f}%)   "
+               f"{auc_per_class[i]:.4f}")
+
+    log_fn(f"\n  🔢 混淆矩阵:")
+    header = "  " + " " * 18 + "".join([f"{'预测'+n:<14}" for n in class_names])
+    log_fn(header)
+    for i, name in enumerate(class_names):
+        row = f"  {'真实'+name:<18}" + "".join([f"{cm[i,j]:<14d}" for j in range(3)])
+        log_fn(row)
+
+    log_fn(f"\n  📏 距离85%目标:")
+    for i, name in enumerate(class_names):
+        gap_r = 0.85 - per_class_recall[i]
+        gap_p = 0.85 - per_class_precision[i]
+        sr = "✅" if gap_r <= 0 else f"❌ 差{gap_r*100:.1f}%"
+        sp = "✅" if gap_p <= 0 else f"❌ 差{gap_p*100:.1f}%"
+        log_fn(f"  {name}: Recall={per_class_recall[i]*100:.1f}% ({sr}), "
+               f"Precision={per_class_precision[i]*100:.1f}% ({sp})")
+
+    results = {
+        'accuracy': float(acc), 'precision_macro': float(precision),
+        'recall_macro': float(recall), 'f1_macro': float(f1),
+        'auc_macro': float(auc_macro),
+        'auc_per_class': [float(x) for x in auc_per_class],
+        'sensitivity': [float(x) for x in per_class_recall],
+        'specificity': [float(x) for x in specificities],
+        'precision_per_class': [float(x) for x in per_class_precision],
+        'confusion_matrix': cm.tolist(),
+    }
+    return results
+
+
+# ============================================================================
+# 第八部分: 主函数
+# ============================================================================
+
+def main():
+    timestamp = time.strftime('%Y%m%d_%H%M%S')
+
+    config = {
+        'data_dir': 'datasets/heart_split',
+        'usfm_weights': 'assets/FMweight/USFM_latest.pth',
+        'img_size': 384,
+        'num_workers': 4,
+
+        # Stage 1
+        'batch_size_stage1': 8,
+        'base_lr_stage1': 8e-6,
+        'epochs_stage1': 80,
+
+        # Stage 2 (渐进式解冻: 三个阶段)
+        'batch_size_stage2': 8,
+        'base_lr_stage2': 1e-4,
+
+        # 通用
+        'weight_decay': 0.02,
+        'early_stopping_patience': 20,
+        'ema_decay': 0.999,
+        'use_augmix': True,
+        'mixup_alpha': 0.4,
+
+        'save_dir': f'checkpoints/heart_sci_v2_{timestamp}',
+        'device': 'cuda' if torch.cuda.is_available() else 'cpu',
+    }
+
+    os.makedirs(config['save_dir'], exist_ok=True)
+    log_file = f"train_log_sci_v2_{timestamp}.log"
+
+    def log_print(msg):
+        print(msg)
+        with open(log_file, 'a', encoding='utf-8') as f:
+            f.write(msg + '\n')
+
+    log_print("=" * 80)
+    log_print("🏆 SCI-Level V2 两阶段层级分类 (双Backbone修复版)")
+    log_print("=" * 80)
+    log_print(f"时间: {time.strftime('%Y-%m-%d %H:%M:%S')}")
+    log_print(f"设备: {config['device']}")
+    log_print("")
+    log_print("🔬 V2 核心修复:")
+    log_print("  ✓ 双独立Backbone: Stage 1 和 Stage 2 各自有独立的backbone")
+    log_print("  ✓ Stage 2 不再破坏 Stage 1 的特征提取能力")
+    log_print("  ✓ Stage 2 渐进式解冻: 先冻结浅层→逐步解冻→全部微调")
+    log_print("  ✓ 级联推理时使用各自最佳模型")
+    log_print("")
+    log_print("🔬 创新点:")
+    log_print("  1. 两阶段层级分类 (双独立Backbone)")
+    log_print("  2. CBAM 注意力机制")
+    log_print("  3. MixUp + CutMix")
+    log_print("  4. EMA + CosineAnnealingWarmRestarts")
+    log_print("  5. Focal Loss + Label Smoothing")
+    log_print("  6. 渐进式解冻 (Progressive Unfreezing)")
+    log_print("")
+    log_print("⚙️ 配置:")
+    for k, v in config.items():
+        log_print(f"  {k}: {v}")
+    log_print("=" * 80)
+
+    device = torch.device(config['device'])
+    train_transform = get_transforms(config['img_size'], is_train=True)
+    val_transform = get_transforms(config['img_size'], is_train=False)
+
+    # ========== 数据 ==========
+    log_print("\n📂 Stage 1 数据 (Normal vs Abnormal):")
+    log_print("  训练集:")
+    train_s1 = HeartUltrasoundDataset(os.path.join(config['data_dir'], 'train'),
+                                       transform=train_transform, mode='binary_screening')
+    log_print("  验证集:")
+    val_s1 = HeartUltrasoundDataset(os.path.join(config['data_dir'], 'val'),
+                                     transform=val_transform, mode='binary_screening')
+
+    log_print("\n📂 Stage 2 数据 (Simple vs Complex):")
+    log_print("  训练集:")
+    train_s2 = HeartUltrasoundDataset(os.path.join(config['data_dir'], 'train'),
+                                       transform=train_transform, mode='binary_diagnosis')
+    log_print("  验证集:")
+    val_s2 = HeartUltrasoundDataset(os.path.join(config['data_dir'], 'val'),
+                                     transform=val_transform, mode='binary_diagnosis')
+
+    log_print("\n📂 测试集 (三分类):")
+    log_print("  测试集:")
+    test_3class = HeartUltrasoundDataset(os.path.join(config['data_dir'], 'test'),
+                                          transform=val_transform, mode='3class')
+
+    loader_s1_train = DataLoader(train_s1, batch_size=config['batch_size_stage1'],
+                                  shuffle=True, num_workers=config['num_workers'],
+                                  pin_memory=True, drop_last=True)
+    loader_s1_val = DataLoader(val_s1, batch_size=config['batch_size_stage1'],
+                                shuffle=False, num_workers=config['num_workers'], pin_memory=True)
+    loader_s2_train = DataLoader(train_s2, batch_size=config['batch_size_stage2'],
+                                  shuffle=True, num_workers=config['num_workers'],
+                                  pin_memory=True, drop_last=True)
+    loader_s2_val = DataLoader(val_s2, batch_size=config['batch_size_stage2'],
+                                shuffle=False, num_workers=config['num_workers'], pin_memory=True)
+    loader_test = DataLoader(test_3class, batch_size=config['batch_size_stage1'],
+                              shuffle=False, num_workers=config['num_workers'], pin_memory=True)
+
+    # ========== Stage 1: Screening (独立模型) ==========
+    log_print("\n" + "🔵" * 40)
+    log_print("Stage 1: SCREENING (Normal vs Abnormal) — 独立 Backbone")
+    log_print("🔵" * 40)
+
+    screening_model = ScreeningModel(usfm_weights_path=config['usfm_weights']).to(device)
+
+    s1_params = sum(p.numel() for p in screening_model.parameters())
+    log_print(f"  Screening 模型参数: {s1_params:,}")
+
+    criterion_s1 = FocalLoss(
+        alpha=torch.tensor([1.0, 1.2], device=device),
+        gamma=1.5, label_smoothing=0.1
+    )
+
+    screening_model, hist_s1 = train_single_stage(
+        screening_model, loader_s1_train, loader_s1_val,
+        config, device, stage_name='screening',
+        class_names=['Normal', 'Abnormal'], log_fn=log_print,
+        save_dir=config['save_dir'], criterion=criterion_s1,
+        base_lr=config['base_lr_stage1'], num_epochs=config['epochs_stage1']
+    )
+
+    val_criterion = nn.CrossEntropyLoss()
+    s1_metrics = evaluate_model(screening_model, loader_s1_val, val_criterion, device)
+    print_stage_metrics(s1_metrics, "Stage 1 最终验证", ['Normal', 'Abnormal'], log_print)
+
+    # ========== Stage 2: Diagnosis (独立模型 + 渐进式解冻) ==========
+    log_print("\n" + "🔴" * 40)
+    log_print("Stage 2: DIAGNOSIS (Simple vs Complex) — 独立 Backbone + 渐进式解冻")
+    log_print("🔴" * 40)
+
+    diagnosis_model = DiagnosisModel(usfm_weights_path=config['usfm_weights']).to(device)
+
+    s2_params = sum(p.numel() for p in diagnosis_model.parameters())
+    log_print(f"  Diagnosis 模型参数: {s2_params:,}")
+
+    criterion_s2 = FocalLoss(
+        alpha=torch.tensor([1.0, 1.0], device=device),
+        gamma=2.0, label_smoothing=0.1
+    )
+
+    # 渐进式解冻配置:
+    # Phase 1: 冻结到layer2, 只训练 layer3+layer4+CBAM+head (30 epochs)
+    # Phase 2: 冻结到layer1, 解冻 layer2 (30 epochs)
+    # Phase 3: 全部解冻, 全局微调 (40 epochs)
+    freeze_config = {
+        'phase1': {'freeze_until': 'layer2', 'epochs': 30},
+        'phase2': {'freeze_until': 'layer1', 'epochs': 30},
+        'phase3': {'freeze_until': None, 'epochs': 40},
+    }
+
+    diagnosis_model, hist_s2 = train_single_stage(
+        diagnosis_model, loader_s2_train, loader_s2_val,
+        config, device, stage_name='diagnosis',
+        class_names=['Simple', 'Complex'], log_fn=log_print,
+        save_dir=config['save_dir'], criterion=criterion_s2,
+        base_lr=config['base_lr_stage2'], num_epochs=100,
+        freeze_config=freeze_config
+    )
+
+    s2_metrics = evaluate_model(diagnosis_model, loader_s2_val, val_criterion, device)
+    print_stage_metrics(s2_metrics, "Stage 2 最终验证", ['Simple', 'Complex'], log_print)
+
+    # ========== 最终测试: 双模型级联推理 ==========
+    log_print("\n" + "🏆" * 40)
+    log_print("最终测试: 双模型层级推理 (三分类)")
+    log_print("🏆" * 40)
+
+    true_labels, pred_labels, pred_probs = hierarchical_inference(
+        screening_model, diagnosis_model, loader_test, device
+    )
+
+    class_names_3 = ['Normal', 'Simple', 'Complex']
+    final_results = evaluate_hierarchical(
+        true_labels, pred_labels, pred_probs, class_names_3, log_print
+    )
+
+    # ========== 保存 ==========
+    torch.save({
+        'screening_state_dict': screening_model.state_dict(),
+        'diagnosis_state_dict': diagnosis_model.state_dict(),
+        'config': config,
+        'final_results': final_results,
+        'timestamp': timestamp,
+    }, os.path.join(config['save_dir'], 'final_dual_model.pth'))
+
+    with open(os.path.join(config['save_dir'], 'final_test_results.json'), 'w') as f:
+        json.dump(final_results, f, indent=4)
+
+    np.savez(
+        os.path.join(config['save_dir'], 'test_predictions.npz'),
+        true_labels=true_labels, pred_labels=pred_labels, pred_probs=pred_probs
+    )
+
+    log_print("\n" + "=" * 80)
+    log_print("✅ 全部训练完成!")
+    log_print("=" * 80)
+    log_print(f"训练日志:      {log_file}")
+    log_print(f"模型保存目录:  {config['save_dir']}")
+    log_print(f"  ├── best_screening.pth     (Stage 1 最佳)")
+    log_print(f"  ├── best_diagnosis.pth     (Stage 2 最佳)")
+    log_print(f"  ├── final_dual_model.pth   (两个模型合并)")
+    log_print(f"  ├── history_screening.json")
+    log_print(f"  ├── history_diagnosis.json")
+    log_print(f"  ├── final_test_results.json")
+    log_print(f"  └── test_predictions.npz")
+    log_print("=" * 80)
+
+
+if __name__ == '__main__':
+    main()

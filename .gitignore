@@ -1,0 +1,112 @@
+# === 核心数据文件夹 (必须与左侧文件夹名完全一致) ===
+# 注意：你的文件夹叫 datasets (复数)
+datasets/
+data/
+assets/
+FMweight/
+
+# === 输出和日志 ===
+outputs/
+logs/
+img/
+
+# === Python 缓存 ===
+__pycache__/
+*.pyc
+
+# === 模型权重 ===
+*.pth
+*.pt
+*.ckpt
+
+# === Jupyter Notebook ===
+.ipynb_checkpoints/
+# 如果不想提交任何 notebook，把下面这就话前面的 # 去掉
+# *.ipynb
+
+# === 日志文件 ===
+*.log
+
+# === 补充忽略 ===
+# 忽略整个 checkpoints 文件夹
+checkpoints/
+
+# 忽略 usdsgen 文件夹（如果是生成的）
+usdsgen/
+
+# 忽略工具文件夹（如果不需要提交）
+tools/
+
+# 忽略所有以 = 开头的奇怪文件（你在截图里有 =1.0.0 这种文件）
+=*
+
+# === 补充忽略（盲猜是这些家伙） ===
+
+# 1. 检查点文件夹 (通常包含大量模型中间文件)
+checkpoints/
+
+# 2. 生成工具或库文件夹
+usdsgen/
+useful_modules/
+
+# 3. 奇怪的系统文件 (看你截图里有 =1.0.0 这种文件)
+=*
+
+# 4. 如果你有 wandb (机器学习日志)，这个也会产生巨多文件
+wandb/
+
+# 5. 任何以点开头的隐藏文件夹
+.*/
+!/.gitignore
+
+# === 训练数据与生成物（不上传） ===
+# 数据集、脱敏/原始影像和媒体文件
+wff/
+BUSI/
+*.dcm
+*.nii
+*.nii.gz
+*.npy
+*.npz
+*.avi
+*.mp4
+
+# 模型权重与训练检查点
+*.bin
+*.safetensors
+*.onnx
+
+# 训练日志、临时输出和缓存
+*.logsource
+nohup.out
+__pycache__/
+*.pyc
+deid_work/
+img/
+
+# 备份、压缩包和本地安装程序
+*.tar
+*.tar.gz
+*.zip
+*.7z
+*.rar
+*backup*
+*Backup*
+Miniconda3-*.sh
+
+# 凭据和本地环境文件（保留示例模板）
+.env
+.env.*
+!.env.example
+
+# 生成的 Python 包元数据与训练追踪结果
+*.egg-info/
+*_trace_result.txt
+wandb/
+ outputs*/
+
+# 训练日志和临时输出文件（包括历史命名方式）
+**/data
+**/out.txt
+*_log_*.txt
+train_log*.txt

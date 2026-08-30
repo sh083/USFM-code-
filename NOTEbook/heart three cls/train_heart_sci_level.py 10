@@ -1,0 +1,1089 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+============================================================================
+三分类 V10 — V8 模型 + 病人级决策优化
+============================================================================
+核心发现:
+  V8 是最佳模型 (帧级 F1=0.665, 病人级 F1=0.751)
+  MIL 彻底失败 (F1=0.560, Complex R=32%)
+  层级分类失败 (Stage2 AUC仅0.65)
+  V9 调权重也失败 (F1下降到0.646)
+  
+V10 策略:
+  ✅ 完全继承 V8 模型架构和训练参数
+  ✅ class_weights [1.0, 1.5, 2.0] (V8 原版)
+  ✅ SupCon 温度 0.07 (V8 原版)
+  🆕 6种病人级聚合策略搜索
+  🆕 10种类别偏置搜索
+  🆕 验证集搜索 → 测试集验证 (防过拟合)
+============================================================================
+"""
+
+import os
+import sys
+import copy
+import json
+import time
+import random
+import warnings
+from collections import OrderedDict, Counter, defaultdict
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import torch.optim as optim
+from torch.utils.data import Dataset, DataLoader
+from torchvision import transforms
+from torchvision.models import resnet50, ResNet50_Weights
+from PIL import Image
+from sklearn.metrics import (
+    accuracy_score, precision_recall_fscore_support, confusion_matrix,
+    roc_auc_score
+)
+from tqdm import tqdm
+
+warnings.filterwarnings('ignore')
+
+
+# ============================================================================
+# 模型组件 (V8 原版)
+# ============================================================================
+
+class ChannelAttention(nn.Module):
+    def __init__(self, in_channels, reduction=16):
+        super().__init__()
+        mid = max(in_channels // reduction, 8)
+        self.shared_mlp = nn.Sequential(
+            nn.Linear(in_channels, mid, bias=False),
+            nn.ReLU(inplace=True),
+            nn.Linear(mid, in_channels, bias=False)
+        )
+        self.sigmoid = nn.Sigmoid()
+
+    def forward(self, x):
+        if x.dim() == 4:
+            b, c, _, _ = x.size()
+            avg_pool = F.adaptive_avg_pool2d(x, 1).view(b, c)
+            max_pool = F.adaptive_max_pool2d(x, 1).view(b, c)
+            w = self.sigmoid(self.shared_mlp(avg_pool) + self.shared_mlp(max_pool))
+            return x * w.view(b, c, 1, 1)
+        return x * self.sigmoid(self.shared_mlp(x))
+
+
+class SpatialAttention(nn.Module):
+    def __init__(self, kernel_size=7):
+        super().__init__()
+        self.conv = nn.Conv2d(2, 1, kernel_size, padding=kernel_size // 2, bias=False)
+        self.bn = nn.BatchNorm2d(1)
+        self.sigmoid = nn.Sigmoid()
+
+    def forward(self, x):
+        avg_out = torch.mean(x, dim=1, keepdim=True)
+        max_out, _ = torch.max(x, dim=1, keepdim=True)
+        return x * self.sigmoid(self.bn(self.conv(torch.cat([avg_out, max_out], dim=1))))
+
+
+class CBAM(nn.Module):
+    def __init__(self, in_channels, reduction=16, kernel_size=7):
+        super().__init__()
+        self.ca = ChannelAttention(in_channels, reduction)
+        self.sa = SpatialAttention(kernel_size)
+
+    def forward(self, x):
+        return self.sa(self.ca(x))
+
+
+class ThreeClassModelV8(nn.Module):
+    """V8 原版模型架构"""
+    def __init__(self, num_classes=3, dropout_rates=(0.5, 0.3, 0.2)):
+        super().__init__()
+        self.backbone = resnet50(weights=ResNet50_Weights.IMAGENET1K_V2)
+        self.num_features = self.backbone.fc.in_features
+        self.backbone.fc = nn.Identity()
+
+        self.cbam3 = CBAM(1024, reduction=16, kernel_size=7)
+        self.cbam4 = CBAM(2048, reduction=16, kernel_size=7)
+
+        self.projection_head = nn.Sequential(
+            nn.Linear(self.num_features, 512),
+            nn.ReLU(inplace=True),
+            nn.Linear(512, 128)
+        )
+
+        self.classifier = nn.Sequential(
+            nn.Dropout(dropout_rates[0]),
+            nn.Linear(self.num_features, 512),
+            nn.GELU(),
+            nn.BatchNorm1d(512),
+            nn.Dropout(dropout_rates[1]),
+            nn.Linear(512, 256),
+            nn.GELU(),
+            nn.BatchNorm1d(256),
+            nn.Dropout(dropout_rates[2]),
+            nn.Linear(256, num_classes)
+        )
+
+    def forward_features(self, x):
+        x = self.backbone.conv1(x)
+        x = self.backbone.bn1(x)
+        x = self.backbone.relu(x)
+        x = self.backbone.maxpool(x)
+        x = self.backbone.layer1(x)
+        x = self.backbone.layer2(x)
+        x = self.backbone.layer3(x)
+        x = self.cbam3(x)
+        x = self.backbone.layer4(x)
+        x = self.cbam4(x)
+        x = self.backbone.avgpool(x)
+        return torch.flatten(x, 1)
+
+    def forward(self, x, return_features=False):
+        features = self.forward_features(x)
+        logits = self.classifier(features)
+        if return_features:
+            proj = self.projection_head(features)
+            return logits, features, proj
+        return logits
+
+
+# ============================================================================
+# 数据集
+# ============================================================================
+
+class HeartUltrasound3ClassDataset(Dataset):
+    def __init__(self, data_dir, transform=None):
+        self.data_dir = data_dir
+        self.transform = transform
+        self.samples = []
+        self.labels = []
+        self.class_to_idx = {'normal': 0, 'simple': 1, 'complex': 2}
+        self._load_dataset()
+
+    def _load_dataset(self):
+        for class_name in ['normal', 'simple', 'complex']:
+            class_dir = os.path.join(self.data_dir, class_name)
+            if not os.path.exists(class_dir):
+                continue
+            label = self.class_to_idx[class_name]
+            for patient_folder in sorted(os.listdir(class_dir)):
+                patient_path = os.path.join(class_dir, patient_folder)
+                if not os.path.isdir(patient_path):
+                    continue
+                patient_id = f"{class_name}_{patient_folder}"
+                for img_file in sorted(os.listdir(patient_path)):
+                    if img_file.lower().endswith(('.jpg', '.png', '.jpeg', '.bmp', '.tiff')):
+                        img_path = os.path.join(patient_path, img_file)
+                        self.samples.append((img_path, label, patient_id))
+                        self.labels.append(label)
+        counts = Counter(self.labels)
+        print(f"  ✓ 加载 {len(self.samples)} 个样本")
+        print(f"    Normal: {counts.get(0, 0)}, Simple: {counts.get(1, 0)}, Complex: {counts.get(2, 0)}")
+
+    def __len__(self):
+        return len(self.samples)
+
+    def __getitem__(self, idx):
+        img_path, label, patient_id = self.samples[idx]
+        image = Image.open(img_path).convert('RGB')
+        if self.transform:
+            image = self.transform(image)
+        return image, label, patient_id
+
+
+# ============================================================================
+# 数据增强
+# ============================================================================
+
+def get_transforms(img_size=448, is_train=True):
+    if is_train:
+        return transforms.Compose([
+            transforms.Resize((img_size + 32, img_size + 32)),
+            transforms.RandomCrop(img_size),
+            transforms.RandomHorizontalFlip(p=0.5),
+            transforms.RandomVerticalFlip(p=0.15),
+            transforms.RandomRotation(degrees=15),
+            transforms.RandomAffine(degrees=0, translate=(0.08, 0.08), scale=(0.9, 1.1)),
+            transforms.ColorJitter(brightness=0.3, contrast=0.3, saturation=0.2, hue=0.05),
+            transforms.RandomGrayscale(p=0.05),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+            transforms.RandomErasing(p=0.25, scale=(0.02, 0.15), ratio=(0.3, 3.3)),
+        ])
+    else:
+        return transforms.Compose([
+            transforms.Resize((img_size, img_size)),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+        ])
+
+
+def get_tta_transforms(img_size=448):
+    norm = transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+    return [
+        transforms.Compose([transforms.Resize((img_size, img_size)), transforms.ToTensor(), norm]),
+        transforms.Compose([transforms.Resize((img_size, img_size)), transforms.RandomHorizontalFlip(p=1.0), transforms.ToTensor(), norm]),
+        transforms.Compose([transforms.Resize((img_size + 32, img_size + 32)), transforms.CenterCrop(img_size), transforms.ToTensor(), norm]),
+        transforms.Compose([transforms.Resize((img_size + 64, img_size + 64)), transforms.CenterCrop(img_size), transforms.ToTensor(), norm]),
+        transforms.Compose([transforms.Resize((img_size, img_size)), transforms.RandomVerticalFlip(p=1.0), transforms.ToTensor(), norm]),
+    ]
+
+
+class TTADataset(Dataset):
+    def __init__(self, base_dataset, tta_transforms):
+        self.base_dataset = base_dataset
+        self.tta_transforms = tta_transforms
+
+    def __len__(self):
+        return len(self.base_dataset)
+
+    def __getitem__(self, idx):
+        img_path, label, patient_id = self.base_dataset.samples[idx]
+        image = Image.open(img_path).convert('RGB')
+        augmented = [t(image) for t in self.tta_transforms]
+        return torch.stack(augmented), label, patient_id
+
+
+# ============================================================================
+# 损失函数 & 工具
+# ============================================================================
+
+class FocalLoss(nn.Module):
+    def __init__(self, alpha=None, gamma=2.0, label_smoothing=0.1):
+        super().__init__()
+        self.alpha = alpha
+        self.gamma = gamma
+        self.smoothing = label_smoothing
+
+    def forward(self, inputs, targets):
+        n_classes = inputs.size(1)
+        with torch.no_grad():
+            smooth_targets = torch.full_like(inputs, self.smoothing / (n_classes - 1))
+            smooth_targets.scatter_(1, targets.unsqueeze(1), 1.0 - self.smoothing)
+        log_prob = F.log_softmax(inputs, dim=1)
+        prob = torch.exp(log_prob)
+        focal_weight = (1 - prob) ** self.gamma
+        loss = -(focal_weight * smooth_targets * log_prob).sum(dim=1)
+        if self.alpha is not None:
+            loss = self.alpha[targets] * loss
+        return loss.mean()
+
+
+class SupConLoss(nn.Module):
+    def __init__(self, temperature=0.07):
+        super().__init__()
+        self.temperature = temperature
+
+    def forward(self, features, labels):
+        device = features.device
+        bs = features.shape[0]
+        if bs <= 1:
+            return torch.tensor(0.0, device=device)
+        features = F.normalize(features, dim=1)
+        sim = torch.matmul(features, features.T) / self.temperature
+        labels = labels.view(-1, 1)
+        mask = torch.eq(labels, labels.T).float().to(device)
+        logits_mask = 1.0 - torch.eye(bs, device=device)
+        mask = mask * logits_mask
+        logits_max, _ = sim.max(dim=1, keepdim=True)
+        logits = sim - logits_max.detach()
+        exp_logits = torch.exp(logits) * logits_mask
+        log_prob = logits - torch.log(exp_logits.sum(1, keepdim=True) + 1e-8)
+        mean_log_prob = (mask * log_prob).sum(1) / torch.clamp(mask.sum(1), min=1.0)
+        return -mean_log_prob.mean()
+
+
+class EMA:
+    def __init__(self, model, decay=0.999):
+        self.model = model
+        self.decay = decay
+        self.shadow = {}
+        self.backup = {}
+        for name, param in model.named_parameters():
+            if param.requires_grad:
+                self.shadow[name] = param.data.clone()
+
+    @torch.no_grad()
+    def update(self):
+        for name, param in self.model.named_parameters():
+            if param.requires_grad and name in self.shadow:
+                self.shadow[name] = self.decay * self.shadow[name] + (1 - self.decay) * param.data
+
+    def apply_shadow(self):
+        for name, param in self.model.named_parameters():
+            if param.requires_grad and name in self.shadow:
+                self.backup[name] = param.data.clone()
+                param.data = self.shadow[name].clone()
+
+    def restore(self):
+        for name, param in self.model.named_parameters():
+            if param.requires_grad and name in self.backup:
+                param.data = self.backup[name].clone()
+        self.backup = {}
+
+
+def mixup_data(x, y, alpha=0.4):
+    lam = np.random.beta(alpha, alpha) if alpha > 0 else 1.0
+    idx = torch.randperm(x.size(0), device=x.device)
+    return lam * x + (1 - lam) * x[idx], y, y[idx], lam
+
+
+def cutmix_data(x, y, alpha=1.0):
+    lam = np.random.beta(alpha, alpha) if alpha > 0 else 1.0
+    idx = torch.randperm(x.size(0), device=x.device)
+    _, _, h, w = x.shape
+    r = np.sqrt(1 - lam)
+    ch, cw = int(h * r), int(w * r)
+    cy, cx = np.random.randint(h), np.random.randint(w)
+    y1, y2 = np.clip(cy - ch // 2, 0, h), np.clip(cy + ch // 2, 0, h)
+    x1, x2 = np.clip(cx - cw // 2, 0, w), np.clip(cx + cw // 2, 0, w)
+    mixed = x.clone()
+    mixed[:, :, y1:y2, x1:x2] = x[idx, :, y1:y2, x1:x2]
+    lam = 1 - (y2 - y1) * (x2 - x1) / (h * w)
+    return mixed, y, y[idx], lam
+
+
+def mixed_criterion(criterion, pred, y_a, y_b, lam):
+    return lam * criterion(pred, y_a) + (1 - lam) * criterion(pred, y_b)
+
+
+# ============================================================================
+# 训练
+# ============================================================================
+
+def train_one_epoch(model, dataloader, criterion, optimizer, device,
+                    ema=None, use_augmix=True, mixup_alpha=0.3,
+                    supcon_loss_fn=None, supcon_weight=0.15):
+    model.train()
+    running_loss = 0.0
+    all_preds, all_labels = [], []
+    n_batches = 0
+
+    for batch in tqdm(dataloader, desc='训练中', mininterval=30.0):
+        images, labels = batch[0].to(device), batch[1].to(device)
+        if images.size(0) <= 1:
+            continue
+
+        optimizer.zero_grad()
+        use_mix = False
+
+        if use_augmix:
+            r = random.random()
+            if r < 0.2:
+                images_aug, y_a, y_b, lam = mixup_data(images, labels, alpha=mixup_alpha)
+                use_mix = True
+                if supcon_loss_fn:
+                    logits, _, proj = model(images_aug, return_features=True)
+                else:
+                    logits = model(images_aug)
+                cls_loss = mixed_criterion(criterion, logits, y_a, y_b, lam)
+            elif r < 0.3:
+                images_aug, y_a, y_b, lam = cutmix_data(images, labels, alpha=1.0)
+                use_mix = True
+                if supcon_loss_fn:
+                    logits, _, proj = model(images_aug, return_features=True)
+                else:
+                    logits = model(images_aug)
+                cls_loss = mixed_criterion(criterion, logits, y_a, y_b, lam)
+            else:
+                if supcon_loss_fn:
+                    logits, _, proj = model(images, return_features=True)
+                else:
+                    logits = model(images)
+                cls_loss = criterion(logits, labels)
+        else:
+            if supcon_loss_fn:
+                logits, _, proj = model(images, return_features=True)
+            else:
+                logits = model(images)
+            cls_loss = criterion(logits, labels)
+
+        con_loss = torch.tensor(0.0, device=device)
+        if supcon_loss_fn and not use_mix:
+            con_loss = supcon_loss_fn(proj, labels)
+
+        loss = cls_loss + supcon_weight * con_loss
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+        optimizer.step()
+
+        if ema:
+            ema.update()
+
+        running_loss += loss.item()
+        n_batches += 1
+
+        with torch.no_grad():
+            if use_mix:
+                preds = torch.argmax(model(images), dim=1)
+            else:
+                preds = torch.argmax(logits, dim=1)
+            all_preds.extend(preds.cpu().numpy())
+            all_labels.extend(labels.cpu().numpy())
+
+    n = max(n_batches, 1)
+    return running_loss / n, accuracy_score(all_labels, all_preds)
+
+
+# ============================================================================
+# 评估
+# ============================================================================
+
+@torch.no_grad()
+def evaluate_model(model, dataloader, device):
+    model.eval()
+    all_preds, all_labels, all_probs, all_patient_ids = [], [], [], []
+
+    for batch in tqdm(dataloader, desc='评估中', mininterval=30.0):
+        images, labels = batch[0].to(device), batch[1]
+        patient_ids = batch[2] if len(batch) > 2 else [None] * len(labels)
+        outputs = model(images)
+        probs = F.softmax(outputs, dim=1)
+        preds = torch.argmax(outputs, dim=1)
+        all_preds.extend(preds.cpu().numpy())
+        all_labels.extend(labels.numpy())
+        all_probs.extend(probs.cpu().numpy())
+        all_patient_ids.extend(patient_ids)
+
+    all_labels = np.array(all_labels)
+    all_preds = np.array(all_preds)
+    all_probs = np.array(all_probs)
+
+    acc = accuracy_score(all_labels, all_preds)
+    precision, recall, f1, _ = precision_recall_fscore_support(
+        all_labels, all_preds, average='macro', zero_division=0)
+    cm = confusion_matrix(all_labels, all_preds, labels=[0, 1, 2])
+    per_class_recall = cm.diagonal() / (cm.sum(axis=1) + 1e-8)
+    per_class_precision = cm.diagonal() / (cm.sum(axis=0) + 1e-8)
+
+    specificities = []
+    for c in range(3):
+        tp = cm[c, c]; fn = cm[c].sum() - tp
+        fp = cm[:, c].sum() - tp; tn = cm.sum() - tp - fn - fp
+        specificities.append(tn / (tn + fp + 1e-8))
+
+    try:
+        auc = roc_auc_score(all_labels, all_probs, multi_class='ovr', average='macro')
+        auc_per = [roc_auc_score((all_labels == c).astype(int), all_probs[:, c]) for c in range(3)]
+    except:
+        auc = 0.0; auc_per = [0.0, 0.0, 0.0]
+
+    return {
+        'acc': acc, 'precision': precision, 'recall': recall, 'f1': f1,
+        'auc_macro': auc, 'auc_per_class': auc_per,
+        'confusion_matrix': cm,
+        'per_class_recall': per_class_recall,
+        'per_class_precision': per_class_precision,
+        'specificities': np.array(specificities),
+        'all_labels': all_labels, 'all_preds': all_preds, 'all_probs': all_probs,
+        'all_patient_ids': all_patient_ids,
+    }
+
+
+@torch.no_grad()
+def evaluate_model_tta(model, dataset, device, tta_transforms, batch_size=6):
+    model.eval()
+    tta_dataset = TTADataset(dataset, tta_transforms)
+    loader = DataLoader(tta_dataset, batch_size=batch_size, shuffle=False,
+                        num_workers=4, pin_memory=True)
+
+    all_labels, all_probs, all_patient_ids = [], [], []
+
+    for batch in tqdm(loader, desc='TTA评估', mininterval=30.0):
+        images_stack, labels, patient_ids = batch
+        B, N, C, H, W = images_stack.shape
+        images_flat = images_stack.view(B * N, C, H, W).to(device)
+        outputs = model(images_flat)
+        probs = F.softmax(outputs, dim=1).view(B, N, -1).mean(dim=1)
+        all_labels.extend(labels.numpy())
+        all_probs.extend(probs.cpu().numpy())
+        all_patient_ids.extend(patient_ids)
+
+    all_labels = np.array(all_labels)
+    all_probs = np.array(all_probs)
+    all_preds = np.argmax(all_probs, axis=1)
+
+    acc = accuracy_score(all_labels, all_preds)
+    precision, recall, f1, _ = precision_recall_fscore_support(
+        all_labels, all_preds, average='macro', zero_division=0)
+    cm = confusion_matrix(all_labels, all_preds, labels=[0, 1, 2])
+    per_class_recall = cm.diagonal() / (cm.sum(axis=1) + 1e-8)
+    per_class_precision = cm.diagonal() / (cm.sum(axis=0) + 1e-8)
+
+    specificities = []
+    for c in range(3):
+        tp = cm[c, c]; fn = cm[c].sum() - tp
+        fp = cm[:, c].sum() - tp; tn = cm.sum() - tp - fn - fp
+        specificities.append(tn / (tn + fp + 1e-8))
+
+    try:
+        auc = roc_auc_score(all_labels, all_probs, multi_class='ovr', average='macro')
+        auc_per = [roc_auc_score((all_labels == c).astype(int), all_probs[:, c]) for c in range(3)]
+    except:
+        auc = 0.0; auc_per = [0.0, 0.0, 0.0]
+
+    return {
+        'acc': acc, 'precision': precision, 'recall': recall, 'f1': f1,
+        'auc_macro': auc, 'auc_per_class': auc_per,
+        'confusion_matrix': cm,
+        'per_class_recall': per_class_recall,
+        'per_class_precision': per_class_precision,
+        'specificities': np.array(specificities),
+        'all_labels': all_labels, 'all_preds': all_preds, 'all_probs': all_probs,
+        'all_patient_ids': all_patient_ids,
+    }
+
+
+# ============================================================================
+# V10 核心创新: 病人级决策优化
+# ============================================================================
+
+def patient_level_with_strategy(labels, probs, patient_ids,
+                                 strategy='mean', class_bias=None,
+                                 top_k_ratio=0.33, confidence_power=2.0,
+                                 softmax_temperature=0.2):
+    """
+    多种病人级聚合策略
+    """
+    patient_data = defaultdict(lambda: {'labels': [], 'probs': []})
+    for label, prob, pid in zip(labels, probs, patient_ids):
+        patient_data[pid]['labels'].append(label)
+        patient_data[pid]['probs'].append(prob)
+
+    patient_true, patient_pred, patient_probs_agg = [], [], []
+
+    for pid, data in patient_data.items():
+        true_label = int(data['labels'][0])
+        probs_array = np.array(data['probs'])
+        n_frames = len(probs_array)
+
+        if strategy == 'mean':
+            avg_probs = np.mean(probs_array, axis=0)
+
+        elif strategy == 'confidence_weighted':
+            max_probs = np.max(probs_array, axis=1)
+            weights = max_probs ** confidence_power
+            weights = weights / (weights.sum() + 1e-8)
+            avg_probs = np.average(probs_array, axis=0, weights=weights)
+
+        elif strategy == 'top_k':
+            k = max(3, int(n_frames * top_k_ratio))
+            max_probs = np.max(probs_array, axis=1)
+            top_indices = np.argsort(max_probs)[-k:]
+            avg_probs = np.mean(probs_array[top_indices], axis=0)
+
+        elif strategy == 'median':
+            avg_probs = np.median(probs_array, axis=0)
+            avg_probs = avg_probs / (avg_probs.sum() + 1e-8)
+
+        elif strategy == 'trimmed_mean':
+            trim = max(1, n_frames // 10)
+            if n_frames > 2 * trim + 1:
+                sorted_probs = np.sort(probs_array, axis=0)
+                avg_probs = np.mean(sorted_probs[trim:-trim], axis=0)
+            else:
+                avg_probs = np.mean(probs_array, axis=0)
+
+        elif strategy == 'softmax_weighted':
+            max_probs = np.max(probs_array, axis=1)
+            exp_probs = np.exp((max_probs - max_probs.max()) / softmax_temperature)
+            weights = exp_probs / (exp_probs.sum() + 1e-8)
+            avg_probs = np.average(probs_array, axis=0, weights=weights)
+
+        elif strategy == 'top_k_per_class':
+            # 对每个类别单独取 top-k 帧的概率
+            avg_probs = np.zeros(3)
+            k = max(3, int(n_frames * top_k_ratio))
+            for c in range(3):
+                top_indices = np.argsort(probs_array[:, c])[-k:]
+                avg_probs[c] = np.mean(probs_array[top_indices, c])
+            avg_probs = avg_probs / (avg_probs.sum() + 1e-8)
+
+        else:
+            avg_probs = np.mean(probs_array, axis=0)
+
+        # 类别偏置
+        if class_bias is not None:
+            avg_probs = avg_probs * np.array(class_bias)
+            avg_probs = avg_probs / (avg_probs.sum() + 1e-8)
+
+        pred_label = int(np.argmax(avg_probs))
+        patient_true.append(true_label)
+        patient_pred.append(pred_label)
+        patient_probs_agg.append(avg_probs)
+
+    patient_true = np.array(patient_true)
+    patient_pred = np.array(patient_pred)
+    patient_probs_agg = np.array(patient_probs_agg)
+
+    acc = accuracy_score(patient_true, patient_pred)
+    _, _, f1, _ = precision_recall_fscore_support(
+        patient_true, patient_pred, average='macro', zero_division=0)
+    cm = confusion_matrix(patient_true, patient_pred, labels=[0, 1, 2])
+    per_class_recall = cm.diagonal() / (cm.sum(axis=1) + 1e-8)
+
+    try:
+        auc = roc_auc_score(patient_true, patient_probs_agg, multi_class='ovr', average='macro')
+    except:
+        auc = 0.0
+
+    return {
+        'acc': float(acc), 'f1': float(f1), 'auc': float(auc),
+        'per_class_recall': per_class_recall.tolist(),
+        'confusion_matrix': cm.tolist(),
+        'n_patients': len(patient_data),
+    }
+
+
+def search_best_strategy(labels, probs, patient_ids, log_fn, dataset_name='验证集'):
+    """搜索最佳病人级聚合策略"""
+    log_fn(f"\n{'='*80}")
+    log_fn(f"🔍 在{dataset_name}上搜索最佳病人级决策策略")
+    log_fn(f"{'='*80}")
+
+    strategies = ['mean', 'confidence_weighted', 'top_k', 'median',
+                  'trimmed_mean', 'softmax_weighted', 'top_k_per_class']
+
+    biases = [
+        None,
+        [1.0, 1.2, 1.0], [1.0, 1.3, 1.0], [1.0, 1.5, 1.0],
+        [1.0, 1.3, 0.9], [1.0, 1.5, 0.9],
+        [0.9, 1.3, 1.0], [0.9, 1.5, 0.9],
+        [1.0, 1.8, 0.7], [1.0, 2.0, 0.8],
+        [0.8, 1.5, 1.0], [0.85, 1.4, 0.95],
+    ]
+
+    results = []
+
+    for strategy in strategies:
+        for bias in biases:
+            pm = patient_level_with_strategy(
+                labels, probs, patient_ids,
+                strategy=strategy, class_bias=bias)
+
+            results.append({
+                'strategy': strategy, 'bias': bias,
+                'f1': pm['f1'], 'acc': pm['acc'], 'auc': pm['auc'],
+                'normal_r': pm['per_class_recall'][0],
+                'simple_r': pm['per_class_recall'][1],
+                'complex_r': pm['per_class_recall'][2],
+                'min_recall': min(pm['per_class_recall']),
+            })
+
+    # 按 F1 排序
+    results.sort(key=lambda x: x['f1'], reverse=True)
+    log_fn(f"\n  📊 Top 15 配置 (按 F1):")
+    log_fn(f"  {'Strategy':<22} {'Bias':<26} {'F1':>6} {'Acc':>6} {'AUC':>6} {'NorR':>6} {'SimR':>6} {'ComR':>6}")
+    log_fn(f"  {'-'*100}")
+    for r in results[:15]:
+        bias_str = str(r['bias']) if r['bias'] else 'None'
+        log_fn(f"  {r['strategy']:<22} {bias_str:<26} {r['f1']:.4f} {r['acc']:.4f} {r['auc']:.4f} "
+               f"{r['normal_r']:.4f} {r['simple_r']:.4f} {r['complex_r']:.4f}")
+
+    # 按 min_recall 排序 (最均衡)
+    results.sort(key=lambda x: x['min_recall'], reverse=True)
+    log_fn(f"\n  📊 Top 10 最均衡配置 (按 min_recall):")
+    log_fn(f"  {'Strategy':<22} {'Bias':<26} {'F1':>6} {'MinR':>6} {'NorR':>6} {'SimR':>6} {'ComR':>6}")
+    log_fn(f"  {'-'*100}")
+    for r in results[:10]:
+        bias_str = str(r['bias']) if r['bias'] else 'None'
+        log_fn(f"  {r['strategy']:<22} {bias_str:<26} {r['f1']:.4f} {r['min_recall']:.4f} "
+               f"{r['normal_r']:.4f} {r['simple_r']:.4f} {r['complex_r']:.4f}")
+
+    # 综合得分: F1 * 0.6 + min_recall * 0.4
+    for r in results:
+        r['composite'] = r['f1'] * 0.6 + r['min_recall'] * 0.4
+    results.sort(key=lambda x: x['composite'], reverse=True)
+
+    best = results[0]
+    log_fn(f"\n  ✅ 最佳综合配置:")
+    log_fn(f"    Strategy: {best['strategy']}")
+    log_fn(f"    Bias: {best['bias']}")
+    log_fn(f"    F1={best['f1']:.4f}, Acc={best['acc']:.4f}, AUC={best['auc']:.4f}")
+    log_fn(f"    Normal={best['normal_r']:.4f}, Simple={best['simple_r']:.4f}, Complex={best['complex_r']:.4f}")
+
+    return best
+
+
+# ============================================================================
+# 打印
+# ============================================================================
+
+def print_metrics(metrics, title, log_fn, class_names=None):
+    if class_names is None:
+        class_names = ['Normal', 'Simple', 'Complex']
+
+    log_fn(f"\n{'='*80}")
+    log_fn(f"📊 {title}")
+    log_fn(f"{'='*80}")
+    log_fn(f"  帧级 Accuracy:     {metrics['acc']:.4f} ({metrics['acc']*100:.2f}%)")
+    log_fn(f"  帧级 Macro F1:     {metrics['f1']:.4f}")
+    log_fn(f"  帧级 Macro AUC:    {metrics['auc_macro']:.4f}")
+
+    log_fn(f"\n  📈 每类帧级指标:")
+    log_fn(f"  {'类别':<16} {'Recall':<16} {'Precision':<16} {'AUC':<10}")
+    log_fn(f"  {'-'*60}")
+    for i, name in enumerate(class_names):
+        log_fn(f"  {name:<16} {metrics['per_class_recall'][i]:.4f} ({metrics['per_class_recall'][i]*100:.1f}%)   "
+               f"{metrics['per_class_precision'][i]:.4f} ({metrics['per_class_precision'][i]*100:.1f}%)   "
+               f"{metrics['auc_per_class'][i]:.4f}")
+
+    log_fn(f"\n  🔢 混淆矩阵:")
+    cm = np.array(metrics['confusion_matrix']) if not isinstance(metrics['confusion_matrix'], np.ndarray) else metrics['confusion_matrix']
+    header = "  " + " " * 18 + "".join([f"{'预测'+n:<14}" for n in class_names])
+    log_fn(header)
+    for i, name in enumerate(class_names):
+        row = f"  {'真实'+name:<18}" + "".join([f"{int(cm[i,j]):<14d}" for j in range(3)])
+        log_fn(row)
+
+
+class WarmupCosineScheduler:
+    def __init__(self, optimizer, warmup_epochs, total_epochs, min_lr=1e-7):
+        self.optimizer = optimizer
+        self.warmup_epochs = warmup_epochs
+        self.total_epochs = total_epochs
+        self.min_lr = min_lr
+        self.current_epoch = 0
+        self.base_lrs = [pg['lr'] for pg in optimizer.param_groups]
+
+    def step(self):
+        self.current_epoch += 1
+        if self.current_epoch <= self.warmup_epochs:
+            scale = self.current_epoch / self.warmup_epochs
+            for pg, base_lr in zip(self.optimizer.param_groups, self.base_lrs):
+                pg['lr'] = base_lr * scale
+        else:
+            progress = (self.current_epoch - self.warmup_epochs) / max(self.total_epochs - self.warmup_epochs, 1)
+            cosine_val = 0.5 * (1 + np.cos(np.pi * progress))
+            for pg, base_lr in zip(self.optimizer.param_groups, self.base_lrs):
+                pg['lr'] = self.min_lr + (base_lr - self.min_lr) * cosine_val
+
+    def get_lr(self):
+        return self.optimizer.param_groups[-1]['lr']
+
+
+# ============================================================================
+# 主函数
+# ============================================================================
+
+def main():
+    timestamp = time.strftime('%Y%m%d_%H%M%S')
+
+    # ===== V8 原版配置 =====
+    config = {
+        'data_dir': 'datasets/heart_split',
+        'img_size': 448,
+        'num_workers': 4,
+        'batch_size': 12,
+        'base_lr': 3e-5,
+        'warmup_epochs': 5,
+        'num_epochs': 150,
+        'weight_decay': 0.03,
+        'label_smoothing': 0.1,
+        'focal_gamma': 2.0,
+        'class_weights': [1.0, 1.5, 2.0],
+        'use_supcon': True,
+        'supcon_weight': 0.15,
+        'supcon_temperature': 0.07,
+        'use_augmix': True,
+        'mixup_alpha': 0.3,
+        'ema_decay': 0.999,
+        'early_stopping_patience': 30,
+        'use_tta': True,
+        'save_dir': f'checkpoints/heart_3class_v10_{timestamp}',
+        'device': 'cuda' if torch.cuda.is_available() else 'cpu',
+    }
+
+    # 检查是否有 V8 checkpoint 可以直接加载
+    v8_checkpoint = None
+    v8_dirs = sorted([d for d in os.listdir('checkpoints') if 'v8' in d.lower()]) if os.path.exists('checkpoints') else []
+    for d in v8_dirs:
+        ckpt_path = os.path.join('checkpoints', d, 'best_model.pth')
+        if os.path.exists(ckpt_path):
+            v8_checkpoint = ckpt_path
+            break
+
+    os.makedirs(config['save_dir'], exist_ok=True)
+    log_file = f"train_log_3class_v10_{timestamp}.log"
+
+    def log_print(msg):
+        print(msg, flush=True)
+        with open(log_file, 'a', encoding='utf-8') as f:
+            f.write(msg + '\n')
+
+    log_print("=" * 80)
+    log_print("🏆 三分类 V10 — V8 模型 + 病人级决策优化")
+    log_print("=" * 80)
+    log_print(f"时间: {time.strftime('%Y-%m-%d %H:%M:%S')}")
+    log_print(f"设备: {config['device']}")
+    log_print("")
+    log_print("🔬 V10 策略:")
+    log_print("  ✅ 完全继承 V8 模型架构和训练参数")
+    if v8_checkpoint:
+        log_print(f"  🔄 发现 V8 checkpoint: {v8_checkpoint}")
+        log_print("  🆕 跳过训练，直接进行病人级策略优化")
+    else:
+        log_print("  ⚠️ 未发现 V8 checkpoint，将重新训练")
+    log_print("  🆕 7种病人级聚合策略 × 12种类别偏置 = 84种组合搜索")
+    log_print("  🆕 验证集搜索 → 测试集验证")
+    log_print("=" * 80)
+
+    device = torch.device(config['device'])
+    val_transform = get_transforms(config['img_size'], is_train=False)
+
+    # ========== 数据 ==========
+    log_print("\n📂 加载数据...")
+
+    if not v8_checkpoint:
+        log_print("  训练集:")
+        train_transform = get_transforms(config['img_size'], is_train=True)
+        train_dataset = HeartUltrasound3ClassDataset(
+            os.path.join(config['data_dir'], 'train'), transform=train_transform)
+
+    log_print("  验证集:")
+    val_dataset = HeartUltrasound3ClassDataset(
+        os.path.join(config['data_dir'], 'val'), transform=val_transform)
+    log_print("  测试集:")
+    test_dataset = HeartUltrasound3ClassDataset(
+        os.path.join(config['data_dir'], 'test'), transform=val_transform)
+
+    if not v8_checkpoint:
+        train_loader = DataLoader(train_dataset, batch_size=config['batch_size'],
+                                   shuffle=True, num_workers=config['num_workers'],
+                                   pin_memory=True, drop_last=True)
+    val_loader = DataLoader(val_dataset, batch_size=config['batch_size'],
+                             shuffle=False, num_workers=config['num_workers'], pin_memory=True)
+    test_loader = DataLoader(test_dataset, batch_size=config['batch_size'],
+                              shuffle=False, num_workers=config['num_workers'], pin_memory=True)
+
+    # ========== 模型 ==========
+    log_print("\n📦 构建模型...")
+    model = ThreeClassModelV8(num_classes=3, dropout_rates=(0.5, 0.3, 0.2)).to(device)
+    total_params = sum(p.numel() for p in model.parameters())
+    log_print(f"  总参数: {total_params:,}")
+
+    # ========== 加载或训练 ==========
+    if v8_checkpoint:
+        log_print(f"\n🔄 加载 V8 checkpoint: {v8_checkpoint}")
+        ckpt = torch.load(v8_checkpoint, map_location=device, weights_only=False)
+        
+        # ========== 核心修改：权重字典翻译器 ==========
+        old_state_dict = ckpt['model_state_dict']
+        new_state_dict = {}
+        
+        for k, v in old_state_dict.items():
+            # 1. 翻译旧的注意力层名字
+            k = k.replace('.channel_attention.', '.ca.')
+            k = k.replace('.spatial_attention.', '.sa.')
+            
+            # 2. 扔掉 PyTorch 版本差异带来的冗余追踪变量
+            if 'num_batches_tracked' in k:
+                continue
+                
+            new_state_dict[k] = v
+            
+        # 使用 strict=False 加载，允许有细微的不严格匹配，保证主干网络权重顺利进入
+        model.load_state_dict(new_state_dict, strict=False)
+        # ===============================================
+
+        log_print(f"  ✅ 加载成功 (Epoch {ckpt.get('epoch', '?')}, F1: {ckpt.get('best_f1', '?')})")
+    else:
+        # ========== 完整训练 (V8 原版) ==========
+        class_weights = torch.tensor(config['class_weights'], device=device)
+        criterion = FocalLoss(alpha=class_weights, gamma=config['focal_gamma'],
+                              label_smoothing=config['label_smoothing'])
+        supcon_fn = SupConLoss(temperature=config['supcon_temperature']) if config['use_supcon'] else None
+
+        base_lr = config['base_lr']
+        early_params = list(model.backbone.conv1.parameters()) + \
+                       list(model.backbone.bn1.parameters()) + \
+                       list(model.backbone.layer1.parameters()) + \
+                       list(model.backbone.layer2.parameters())
+        mid_params = list(model.backbone.layer3.parameters()) + \
+                     list(model.backbone.layer4.parameters())
+        head_params = list(model.cbam3.parameters()) + list(model.cbam4.parameters()) + \
+                      list(model.projection_head.parameters()) + list(model.classifier.parameters())
+        early_ids = set(id(p) for p in early_params)
+        mid_ids = set(id(p) for p in mid_params)
+        head_params_clean = [p for p in head_params if id(p) not in early_ids and id(p) not in mid_ids]
+
+        optimizer = optim.AdamW([
+            {'params': early_params, 'lr': base_lr * 0.01},
+            {'params': mid_params, 'lr': base_lr * 0.1},
+            {'params': head_params_clean, 'lr': base_lr},
+        ], weight_decay=config['weight_decay'])
+
+        scheduler = WarmupCosineScheduler(optimizer, warmup_epochs=config['warmup_epochs'],
+                                           total_epochs=config['num_epochs'], min_lr=1e-7)
+        ema = EMA(model, decay=config['ema_decay'])
+
+        best_val_f1 = 0.0
+        patience_counter = 0
+
+        log_print("\n" + "=" * 80)
+        log_print("开始训练...")
+        log_print("=" * 80)
+
+        for epoch in range(config['num_epochs']):
+            current_lr = scheduler.get_lr()
+
+            train_loss, train_acc = train_one_epoch(
+                model, train_loader, criterion, optimizer, device,
+                ema=ema, use_augmix=config['use_augmix'],
+                mixup_alpha=config['mixup_alpha'],
+                supcon_loss_fn=supcon_fn, supcon_weight=config['supcon_weight'])
+
+            scheduler.step()
+
+            ema.apply_shadow()
+            val_metrics = evaluate_model(model, val_loader, device)
+            ema.restore()
+
+            log_print(f"\nEpoch {epoch+1}/{config['num_epochs']} (lr={current_lr:.2e})")
+            log_print(f"  训练 - Loss: {train_loss:.4f}, Acc: {train_acc:.4f}")
+            log_print(f"  验证 - Acc: {val_metrics['acc']:.4f}, F1: {val_metrics['f1']:.4f}, "
+                      f"AUC: {val_metrics['auc_macro']:.4f}")
+            log_print(f"  Recall: Normal={val_metrics['per_class_recall'][0]:.4f}, "
+                      f"Simple={val_metrics['per_class_recall'][1]:.4f}, "
+                      f"Complex={val_metrics['per_class_recall'][2]:.4f}")
+
+            if val_metrics['f1'] > best_val_f1:
+                best_val_f1 = val_metrics['f1']
+                ema.apply_shadow()
+                torch.save({
+                    'epoch': epoch + 1,
+                    'model_state_dict': model.state_dict(),
+                    'best_f1': best_val_f1,
+                    'config': config,
+                }, os.path.join(config['save_dir'], 'best_model.pth'))
+                ema.restore()
+                log_print(f"  ✅ 保存最佳模型 (F1: {best_val_f1:.4f})")
+                patience_counter = 0
+            else:
+                patience_counter += 1
+
+            if patience_counter >= config['early_stopping_patience']:
+                log_print(f"\n🛑 Early stopping at epoch {epoch+1}")
+                break
+
+        best_ckpt = torch.load(os.path.join(config['save_dir'], 'best_model.pth'), weights_only=False)
+        model.load_state_dict(best_ckpt['model_state_dict'])
+        log_print(f"\n✓ 加载最佳模型 (Epoch {best_ckpt['epoch']}, F1: {best_ckpt['best_f1']:.4f})")
+
+    # ========== 帧级测试 ==========
+    log_print("\n" + "🏆" * 40)
+    log_print("帧级测试")
+    log_print("🏆" * 40)
+
+    test_metrics = evaluate_model(model, test_loader, device)
+    print_metrics(test_metrics, "测试结果 (帧级, 无TTA)", log_print)
+
+    # ========== TTA ==========
+    log_print("\n" + "🎯" * 40)
+    log_print("TTA 增强推理 (5折)")
+    log_print("🎯" * 40)
+    tta_transforms = get_tta_transforms(config['img_size'])
+    tta_metrics = evaluate_model_tta(model, test_dataset, device,
+                                      tta_transforms, batch_size=6)
+    print_metrics(tta_metrics, "TTA 结果 (帧级)", log_print)
+
+    # ========== 默认病人级 (V8 基线) ==========
+    pm_default = patient_level_with_strategy(
+        tta_metrics['all_labels'], tta_metrics['all_probs'],
+        tta_metrics['all_patient_ids'], strategy='mean', class_bias=None)
+    log_print(f"\n  🔹 V8 默认病人级 (mean, 无偏置):")
+    log_print(f"    Acc={pm_default['acc']:.4f}, F1={pm_default['f1']:.4f}, AUC={pm_default['auc']:.4f}")
+    log_print(f"    Normal={pm_default['per_class_recall'][0]:.4f}, "
+              f"Simple={pm_default['per_class_recall'][1]:.4f}, "
+              f"Complex={pm_default['per_class_recall'][2]:.4f}")
+
+    # ========== V10 核心: 验证集搜索最佳策略 ==========
+    log_print("\n" + "🔬" * 40)
+    log_print("V10 核心: 病人级决策优化")
+    log_print("🔬" * 40)
+
+    # 在验证集上做 TTA
+    val_tta = evaluate_model_tta(model, val_dataset, device,
+                                  tta_transforms, batch_size=6)
+
+    # 验证集搜索
+    best_on_val = search_best_strategy(
+        val_tta['all_labels'], val_tta['all_probs'],
+        val_tta['all_patient_ids'], log_print, dataset_name='验证集')
+
+    # ========== 在测试集上用最佳策略 ==========
+    log_print("\n" + "=" * 80)
+    log_print("📊 测试集结果 (使用验证集搜索到的最佳策略)")
+    log_print("=" * 80)
+
+    pm_best = patient_level_with_strategy(
+        tta_metrics['all_labels'], tta_metrics['all_probs'],
+        tta_metrics['all_patient_ids'],
+        strategy=best_on_val['strategy'],
+        class_bias=best_on_val['bias'])
+    log_print(f"\n  🔸 最佳策略 ({best_on_val['strategy']}, bias={best_on_val['bias']}):")
+    log_print(f"    Acc={pm_best['acc']:.4f}, F1={pm_best['f1']:.4f}, AUC={pm_best['auc']:.4f}")
+    log_print(f"    Normal={pm_best['per_class_recall'][0]:.4f}, "
+              f"Simple={pm_best['per_class_recall'][1]:.4f}, "
+              f"Complex={pm_best['per_class_recall'][2]:.4f}")
+
+    # ========== 测试集上也搜索 (作为参考上界) ==========
+    best_on_test = search_best_strategy(
+        tta_metrics['all_labels'], tta_metrics['all_probs'],
+        tta_metrics['all_patient_ids'], log_print, dataset_name='测试集(参考上界)')
+
+    # ========== 保存 ==========
+    final_results = {
+        'version': 'v10_patient_optimization',
+        'frame_level_tta': {
+            'accuracy': float(tta_metrics['acc']),
+            'f1_macro': float(tta_metrics['f1']),
+            'auc_macro': float(tta_metrics['auc_macro']),
+            'per_class_recall': [float(x) for x in tta_metrics['per_class_recall']],
+        },
+        'patient_level_default': pm_default,
+        'patient_level_val_best': {
+            'strategy': best_on_val['strategy'],
+            'bias': best_on_val['bias'],
+            'test_results': pm_best,
+        },
+        'patient_level_test_oracle': {
+            'strategy': best_on_test['strategy'],
+            'bias': best_on_test['bias'],
+            'f1': best_on_test['f1'],
+        },
+    }
+
+    with open(os.path.join(config['save_dir'], 'test_results.json'), 'w') as f:
+        json.dump(final_results, f, indent=4, default=str)
+
+    np.savez(os.path.join(config['save_dir'], 'test_predictions.npz'),
+             true_labels=tta_metrics['all_labels'],
+             pred_labels=tta_metrics['all_preds'],
+             pred_probs=tta_metrics['all_probs'],
+             patient_ids=np.array(tta_metrics['all_patient_ids'], dtype=object))
+
+    # ========== 总结 ==========
+    log_print("\n" + "=" * 80)
+    log_print("✅ V10 实验完成!")
+    log_print("=" * 80)
+    log_print(f"\n  📊 历史对比:")
+    log_print(f"  {'方案':<30} {'帧级F1':>8} {'病人级F1':>8} {'SimR':>8} {'ComR':>8}")
+    log_print(f"  {'-'*70}")
+    log_print(f"  {'V8 (基线)':<30} {'0.665':>8} {'0.722':>8} {'55.9%':>8} {'81.0%':>8}")
+    log_print(f"  {'V9 (调权重)':<30} {'0.646':>8} {'0.714':>8} {'56.9%':>8} {'79.0%':>8}")
+    log_print(f"  {'MIL (失败)':<30} {'—':>8} {'0.560':>8} {'~55%':>8} {'~32%':>8}")
+    log_print(f"  {'层级V1 (USFM,失败)':<30} {'0.347':>8} {'—':>8} {'0.0%':>8} {'48.0%':>8}")
+    log_print(f"  {'V10 默认(mean)':<30} {tta_metrics['f1']:.4f}{'':>2} {pm_default['f1']:.4f}{'':>2} "
+              f"{pm_default['per_class_recall'][1]*100:.1f}%{'':>2} {pm_default['per_class_recall'][2]*100:.1f}%")
+    log_print(f"  {'V10 最佳策略':<30} {tta_metrics['f1']:.4f}{'':>2} {pm_best['f1']:.4f}{'':>2} "
+              f"{pm_best['per_class_recall'][1]*100:.1f}%{'':>2} {pm_best['per_class_recall'][2]*100:.1f}%")
+
+    f1_improvement = pm_best['f1'] - 0.722
+    log_print(f"\n  {'📈' if f1_improvement > 0 else '📉'} 病人级 F1 变化: {f1_improvement:+.4f}")
+    log_print("=" * 80)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,4 @@
+experiment,data,input_size,best_epoch,selection_score,macro_f1,macro_auc,accuracy,normal_recall,simple_recall,complex_recall,min_recall,evaluation_split
+V17 original control,original,448,62,0.778020,0.807886,0.923387,0.808411,0.902098,0.708333,0.815603,0.708333,validation
+V17 deidentified,deidentified_top_only,448,95,0.778024,0.798962,0.920539,0.799065,0.916084,0.729167,0.751773,0.729167,validation
+V17 deidentified,deidentified_top_only,512,69,0.767546,0.792543,0.920806,0.792056,0.909091,0.756944,0.709220,0.709220,validation

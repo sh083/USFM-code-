@@ -1,0 +1,921 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+============================================================================
+三分类 V10 — 多实例学习 (MIL) 病人级分类
+============================================================================
+核心改变:
+  ❌ 不再逐帧分类后平均
+  ✅ 每个病人的所有帧 → 提取特征 → 注意力聚合 → 病人级分类
+  
+  医学合理性:
+  - Complex 病人 40 张图可能只有 5-8 张显示异常
+  - 模型自动学习哪些帧是"关键帧"（注意力权重高）
+  - 类似医生的诊断方式：重点看异常切面
+
+技术路线:
+  1. ResNet50 (ImageNet) 提取每帧 2048 维特征 (冻结/微调)
+  2. Gated Attention 学习帧的重要性权重
+  3. 加权聚合为病人级特征
+  4. 病人级分类器输出 3 类
+
+修复:
+  ✅ BatchNorm1d → LayerNorm (解决 batch_size=1 崩溃)
+  ✅ 删除 eval()/train() hack
+
+继承 V8:
+  ✅ ImageNet V2 预训练
+  ✅ CBAM 注意力
+  ✅ Focal Loss + class_weights
+  ✅ EMA
+============================================================================
+"""
+
+import os
+import sys
+import copy
+import json
+import time
+import random
+import warnings
+from collections import OrderedDict, Counter, defaultdict
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import torch.optim as optim
+from torch.utils.data import Dataset, DataLoader
+from torchvision import transforms
+from torchvision.models import resnet50, ResNet50_Weights
+from PIL import Image
+from sklearn.metrics import (
+    accuracy_score, precision_recall_fscore_support, confusion_matrix,
+    roc_auc_score
+)
+from tqdm import tqdm
+
+warnings.filterwarnings('ignore')
+
+
+# ============================================================================
+# 第一部分: 注意力组件
+# ============================================================================
+
+class ChannelAttention(nn.Module):
+    def __init__(self, in_channels, reduction=16):
+        super().__init__()
+        mid = max(in_channels // reduction, 8)
+        self.shared_mlp = nn.Sequential(
+            nn.Linear(in_channels, mid, bias=False),
+            nn.ReLU(inplace=True),
+            nn.Linear(mid, in_channels, bias=False)
+        )
+        self.sigmoid = nn.Sigmoid()
+
+    def forward(self, x):
+        if x.dim() == 4:
+            b, c, _, _ = x.size()
+            avg_pool = F.adaptive_avg_pool2d(x, 1).view(b, c)
+            max_pool = F.adaptive_max_pool2d(x, 1).view(b, c)
+            weight = self.sigmoid(self.shared_mlp(avg_pool) + self.shared_mlp(max_pool)).view(b, c, 1, 1)
+            return x * weight
+        else:
+            return x * self.sigmoid(self.shared_mlp(x))
+
+
+class SpatialAttention(nn.Module):
+    def __init__(self, kernel_size=7):
+        super().__init__()
+        self.conv = nn.Conv2d(2, 1, kernel_size, padding=kernel_size // 2, bias=False)
+        self.bn = nn.BatchNorm2d(1)
+        self.sigmoid = nn.Sigmoid()
+
+    def forward(self, x):
+        avg_out = torch.mean(x, dim=1, keepdim=True)
+        max_out, _ = torch.max(x, dim=1, keepdim=True)
+        return x * self.sigmoid(self.bn(self.conv(torch.cat([avg_out, max_out], dim=1))))
+
+
+class CBAM(nn.Module):
+    def __init__(self, in_channels, reduction=16, kernel_size=7):
+        super().__init__()
+        self.ca = ChannelAttention(in_channels, reduction)
+        self.sa = SpatialAttention(kernel_size)
+
+    def forward(self, x):
+        return self.sa(self.ca(x))
+
+
+class GatedAttention(nn.Module):
+    """
+    Gated Attention Mechanism for MIL
+    学习每个实例(帧)的重要性权重
+    参考: Ilse et al., "Attention-based Deep Multiple Instance Learning", ICML 2018
+    """
+    def __init__(self, feature_dim=512, hidden_dim=256):
+        super().__init__()
+        self.attention_V = nn.Sequential(
+            nn.Linear(feature_dim, hidden_dim),
+            nn.Tanh()
+        )
+        self.attention_U = nn.Sequential(
+            nn.Linear(feature_dim, hidden_dim),
+            nn.Sigmoid()
+        )
+        self.attention_W = nn.Linear(hidden_dim, 1)
+
+    def forward(self, x):
+        """
+        x: [N_instances, feature_dim]
+        returns: attention weights [N_instances, 1] (softmax normalized)
+        """
+        v = self.attention_V(x)   # [N, hidden_dim]  — "what to attend"
+        u = self.attention_U(x)   # [N, hidden_dim]  — "gate"
+        scores = self.attention_W(v * u)  # [N, 1]
+        weights = F.softmax(scores, dim=0)  # [N, 1]
+        return weights
+
+
+# ============================================================================
+# 第二部分: 损失函数
+# ============================================================================
+
+class FocalLoss(nn.Module):
+    def __init__(self, alpha=None, gamma=2.0, label_smoothing=0.05):
+        super().__init__()
+        self.alpha = alpha
+        self.gamma = gamma
+        self.smoothing = label_smoothing
+
+    def forward(self, inputs, targets):
+        n_classes = inputs.size(1)
+        with torch.no_grad():
+            smooth_targets = torch.full_like(inputs, self.smoothing / (n_classes - 1))
+            smooth_targets.scatter_(1, targets.unsqueeze(1), 1.0 - self.smoothing)
+        log_prob = F.log_softmax(inputs, dim=1)
+        prob = torch.exp(log_prob)
+        focal_weight = (1 - prob) ** self.gamma
+        loss = -(focal_weight * smooth_targets * log_prob).sum(dim=1)
+        if self.alpha is not None:
+            loss = self.alpha[targets] * loss
+        return loss.mean()
+
+
+class EMA:
+    def __init__(self, model, decay=0.999):
+        self.model = model
+        self.decay = decay
+        self.shadow = {}
+        self.backup = {}
+        for name, param in model.named_parameters():
+            if param.requires_grad:
+                self.shadow[name] = param.data.clone()
+
+    @torch.no_grad()
+    def update(self):
+        for name, param in self.model.named_parameters():
+            if param.requires_grad and name in self.shadow:
+                self.shadow[name] = self.decay * self.shadow[name] + (1 - self.decay) * param.data
+
+    def apply_shadow(self):
+        for name, param in self.model.named_parameters():
+            if param.requires_grad and name in self.shadow:
+                self.backup[name] = param.data.clone()
+                param.data = self.shadow[name].clone()
+
+    def restore(self):
+        for name, param in self.model.named_parameters():
+            if param.requires_grad and name in self.backup:
+                param.data = self.backup[name].clone()
+        self.backup = {}
+
+
+# ============================================================================
+# 第三部分: 病人级数据集
+# ============================================================================
+
+class PatientBagDataset(Dataset):
+    """
+    每个样本 = 一个病人的所有帧 (一个 bag)
+    返回: (images_list, label, patient_id)
+    """
+    def __init__(self, data_dir, transform=None, max_frames=40):
+        self.data_dir = data_dir
+        self.transform = transform
+        self.max_frames = max_frames
+        self.class_to_idx = {'normal': 0, 'simple': 1, 'complex': 2}
+        self.patients = []  # [(patient_id, label, [img_paths])]
+        self._load_dataset()
+
+    def _load_dataset(self):
+        patient_dict = defaultdict(lambda: {'label': None, 'images': []})
+
+        for class_name in ['normal', 'simple', 'complex']:
+            class_dir = os.path.join(self.data_dir, class_name)
+            if not os.path.exists(class_dir):
+                continue
+            label = self.class_to_idx[class_name]
+
+            for patient_folder in sorted(os.listdir(class_dir)):
+                patient_path = os.path.join(class_dir, patient_folder)
+                if not os.path.isdir(patient_path):
+                    continue
+                patient_id = f"{class_name}_{patient_folder}"
+                patient_dict[patient_id]['label'] = label
+
+                for img_file in sorted(os.listdir(patient_path)):
+                    if img_file.lower().endswith(('.jpg', '.png', '.jpeg', '.bmp', '.tiff')):
+                        img_path = os.path.join(patient_path, img_file)
+                        patient_dict[patient_id]['images'].append(img_path)
+
+        for pid, data in patient_dict.items():
+            if data['label'] is not None and len(data['images']) > 0:
+                self.patients.append((pid, data['label'], data['images']))
+
+        # 统计
+        labels = [p[1] for p in self.patients]
+        counts = Counter(labels)
+        n_frames = [len(p[2]) for p in self.patients]
+        print(f"  ✓ 加载 {len(self.patients)} 个病人, 共 {sum(n_frames)} 帧")
+        print(f"    Normal: {counts.get(0, 0)}, Simple: {counts.get(1, 0)}, Complex: {counts.get(2, 0)}")
+        print(f"    每病人帧数: min={min(n_frames)}, max={max(n_frames)}, "
+              f"mean={np.mean(n_frames):.1f}, median={np.median(n_frames):.1f}")
+
+    def __len__(self):
+        return len(self.patients)
+
+    def __getitem__(self, idx):
+        patient_id, label, img_paths = self.patients[idx]
+
+        # 如果帧数超过 max_frames，随机采样 (训练时) 或均匀采样 (验证时)
+        if len(img_paths) > self.max_frames:
+            if self.transform and hasattr(self.transform, 'transforms'):
+                # 检查是否包含随机增强 (训练模式)
+                has_random = any('Random' in str(type(t).__name__) for t in self.transform.transforms)
+                if has_random:
+                    indices = sorted(random.sample(range(len(img_paths)), self.max_frames))
+                else:
+                    step = len(img_paths) / self.max_frames
+                    indices = [int(i * step) for i in range(self.max_frames)]
+            else:
+                step = len(img_paths) / self.max_frames
+                indices = [int(i * step) for i in range(self.max_frames)]
+            img_paths = [img_paths[i] for i in indices]
+
+        images = []
+        for path in img_paths:
+            img = Image.open(path).convert('RGB')
+            if self.transform:
+                img = self.transform(img)
+            images.append(img)
+
+        images = torch.stack(images)  # [N_frames, C, H, W]
+        return images, label, patient_id
+
+
+def mil_collate_fn(batch):
+    """
+    自定义 collate: 每个病人帧数不同，不能直接 stack
+    返回: images_list (list of tensors), labels (tensor), patient_ids (list)
+    """
+    images_list = [item[0] for item in batch]
+    labels = torch.tensor([item[1] for item in batch], dtype=torch.long)
+    patient_ids = [item[2] for item in batch]
+    return images_list, labels, patient_ids
+
+
+# ============================================================================
+# 第四部分: MIL 模型
+# ============================================================================
+
+class MILModel(nn.Module):
+    """
+    多实例学习模型 (修复版: LayerNorm 替代 BatchNorm1d)
+    
+    流程:
+    1. ResNet50 backbone 提取每帧特征 [N_frames, 2048]
+    2. 特征压缩 [N_frames, 2048] → [N_frames, 512]
+    3. Gated Attention 计算每帧权重 [N_frames, 1]
+    4. 加权聚合 → 病人级特征 [1, 512]
+    5. 分类器 → [1, 3]
+    """
+    def __init__(self, num_classes=3, feature_dim=512, 
+                 dropout_rate=0.5, freeze_backbone_stages=2):
+        super().__init__()
+
+        # ===== Backbone: ResNet50 + CBAM =====
+        print("  📦 使用 ImageNet V2 预训练权重")
+        backbone = resnet50(weights=ResNet50_Weights.IMAGENET1K_V2)
+        self.backbone_features = backbone.fc.in_features  # 2048
+
+        # 分段冻结
+        self.conv1 = backbone.conv1
+        self.bn1 = backbone.bn1
+        self.relu = backbone.relu
+        self.maxpool = backbone.maxpool
+        self.layer1 = backbone.layer1
+        self.layer2 = backbone.layer2
+        self.layer3 = backbone.layer3
+        self.layer4 = backbone.layer4
+        self.avgpool = backbone.avgpool
+
+        # CBAM
+        self.cbam3 = CBAM(1024, reduction=16, kernel_size=7)
+        self.cbam4 = CBAM(2048, reduction=16, kernel_size=7)
+
+        # 冻结早期层
+        if freeze_backbone_stages >= 1:
+            for param in self.conv1.parameters():
+                param.requires_grad = False
+            for param in self.bn1.parameters():
+                param.requires_grad = False
+            for param in self.layer1.parameters():
+                param.requires_grad = False
+        if freeze_backbone_stages >= 2:
+            for param in self.layer2.parameters():
+                param.requires_grad = False
+
+        # ===== 特征压缩 (LayerNorm: 对任意 batch size 都安全) =====
+        self.feature_extractor = nn.Sequential(
+            nn.Linear(self.backbone_features, feature_dim),
+            nn.GELU(),
+            nn.LayerNorm(feature_dim),
+            nn.Dropout(0.3),
+        )
+
+        # ===== Gated Attention =====
+        self.attention = GatedAttention(feature_dim=feature_dim, hidden_dim=256)
+
+        # ===== 病人级分类器 (LayerNorm: bag_feature 始终是 [1, 512]) =====
+        self.classifier = nn.Sequential(
+            nn.Dropout(dropout_rate),
+            nn.Linear(feature_dim, 256),
+            nn.GELU(),
+            nn.LayerNorm(256),
+            nn.Dropout(dropout_rate * 0.5),
+            nn.Linear(256, num_classes)
+        )
+
+        # ===== 帧级辅助分类器 (无 BN，简单结构) =====
+        self.frame_classifier = nn.Sequential(
+            nn.Dropout(0.3),
+            nn.Linear(feature_dim, num_classes)
+        )
+
+    def extract_frame_features(self, x):
+        """提取单帧特征 x: [B, C, H, W] → [B, 2048]"""
+        x = self.conv1(x)
+        x = self.bn1(x)
+        x = self.relu(x)
+        x = self.maxpool(x)
+        x = self.layer1(x)
+        x = self.layer2(x)
+        x = self.layer3(x)
+        x = self.cbam3(x)
+        x = self.layer4(x)
+        x = self.cbam4(x)
+        x = self.avgpool(x)
+        return torch.flatten(x, 1)  # [B, 2048]
+
+    def forward(self, images_bag, return_attention=False):
+        """
+        images_bag: [N_frames, C, H, W] (单个病人的所有帧)
+        
+        Returns:
+            bag_logits: [1, num_classes] 病人级预测
+            frame_logits: [N_frames, num_classes] 帧级预测 (辅助)
+            attention_weights: [N_frames, 1] 注意力权重 (可选)
+        """
+        # 1. 提取每帧特征
+        raw_features = self.extract_frame_features(images_bag)  # [N, 2048]
+
+        # 2. 特征压缩 (LayerNorm 不受 batch size 限制)
+        compressed = self.feature_extractor(raw_features)  # [N, 512]
+
+        # 3. Gated Attention
+        attention_weights = self.attention(compressed)  # [N, 1]
+
+        # 4. 加权聚合
+        bag_feature = torch.sum(attention_weights * compressed, dim=0, keepdim=True)  # [1, 512]
+
+        # 5. 病人级分类 (LayerNorm 对 [1, 256] 也正常工作)
+        bag_logits = self.classifier(bag_feature)  # [1, num_classes]
+
+        # 6. 帧级辅助分类
+        frame_logits = self.frame_classifier(compressed)  # [N, num_classes]
+
+        if return_attention:
+            return bag_logits, frame_logits, attention_weights
+        return bag_logits, frame_logits
+
+
+# ============================================================================
+# 第五部分: 数据增强
+# ============================================================================
+
+def get_transforms(img_size=448, is_train=True):
+    if is_train:
+        return transforms.Compose([
+            transforms.Resize((img_size + 32, img_size + 32)),
+            transforms.RandomCrop(img_size),
+            transforms.RandomHorizontalFlip(p=0.5),
+            transforms.RandomVerticalFlip(p=0.15),
+            transforms.RandomRotation(degrees=10),
+            transforms.RandomAffine(degrees=0, translate=(0.05, 0.05), scale=(0.95, 1.05)),
+            transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.15, hue=0.03),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+        ])
+    else:
+        return transforms.Compose([
+            transforms.Resize((img_size, img_size)),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+        ])
+
+
+# ============================================================================
+# 第六部分: 训练
+# ============================================================================
+
+def train_mil(model, train_loader, val_loader, config, device, log_fn):
+    """MIL 训练"""
+
+    class_weights = torch.tensor(config['class_weights'], device=device)
+    bag_criterion = FocalLoss(alpha=class_weights, gamma=config['focal_gamma'],
+                               label_smoothing=config['label_smoothing'])
+    frame_criterion = FocalLoss(alpha=class_weights, gamma=config['focal_gamma'],
+                                 label_smoothing=config['label_smoothing'])
+
+    # 分层学习率
+    base_lr = config['base_lr']
+    backbone_params = (list(model.layer3.parameters()) + 
+                       list(model.layer4.parameters()) +
+                       list(model.cbam3.parameters()) + 
+                       list(model.cbam4.parameters()))
+    head_params = (list(model.feature_extractor.parameters()) + 
+                   list(model.attention.parameters()) + 
+                   list(model.classifier.parameters()) +
+                   list(model.frame_classifier.parameters()))
+
+    backbone_ids = set(id(p) for p in backbone_params)
+    head_params_clean = [p for p in head_params if id(p) not in backbone_ids]
+
+    optimizer = optim.AdamW([
+        {'params': [p for p in backbone_params if p.requires_grad], 'lr': base_lr * 0.1},
+        {'params': head_params_clean, 'lr': base_lr},
+    ], weight_decay=config['weight_decay'])
+
+    # Scheduler
+    total_epochs = config['num_epochs']
+    warmup_epochs = config['warmup_epochs']
+
+    def get_lr_scale(epoch):
+        if epoch < warmup_epochs:
+            return (epoch + 1) / warmup_epochs
+        progress = (epoch - warmup_epochs) / max(total_epochs - warmup_epochs, 1)
+        return max(0.01, 0.5 * (1 + np.cos(np.pi * progress)))
+
+    ema = EMA(model, decay=config['ema_decay'])
+
+    best_f1 = 0.0
+    patience = 0
+    best_state = None
+    frame_loss_weight = config['frame_loss_weight']
+
+    for epoch in range(total_epochs):
+        # LR update
+        scale = get_lr_scale(epoch)
+        for i, pg in enumerate(optimizer.param_groups):
+            if epoch == 0:
+                pg['initial_lr'] = pg['lr']
+            pg['lr'] = pg['initial_lr'] * scale
+        current_lr = optimizer.param_groups[-1]['lr']
+
+        # 逐渐降低帧级辅助损失的权重
+        current_frame_weight = frame_loss_weight * max(0.1, 1.0 - epoch / total_epochs)
+
+        model.train()
+        running_loss = 0.0
+        bag_correct, bag_total = 0, 0
+        n_batches = 0
+
+        pbar = tqdm(train_loader, desc=f'E{epoch+1}', mininterval=30.0)
+        for images_list, labels, patient_ids in pbar:
+            labels = labels.to(device)
+            batch_bag_loss = torch.tensor(0.0, device=device)
+            batch_frame_loss = torch.tensor(0.0, device=device)
+            batch_size = len(images_list)
+
+            optimizer.zero_grad()
+
+            for i in range(batch_size):
+                frames = images_list[i].to(device)  # [N_frames, C, H, W]
+                label = labels[i:i+1]  # [1]
+
+                bag_logits, frame_logits = model(frames)
+
+                # 病人级损失 (主)
+                b_loss = bag_criterion(bag_logits, label)
+                batch_bag_loss = batch_bag_loss + b_loss
+
+                # 帧级损失 (辅助: 所有帧共享病人标签)
+                frame_labels = label.expand(frame_logits.size(0))
+                f_loss = frame_criterion(frame_logits, frame_labels)
+                batch_frame_loss = batch_frame_loss + f_loss
+
+                # 统计
+                pred = torch.argmax(bag_logits, dim=1)
+                bag_correct += (pred == label).sum().item()
+                bag_total += 1
+
+            # 平均 batch
+            total_loss = (batch_bag_loss + current_frame_weight * batch_frame_loss) / batch_size
+            total_loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            optimizer.step()
+            ema.update()
+
+            running_loss += total_loss.item()
+            n_batches += 1
+
+        train_acc = bag_correct / max(bag_total, 1)
+        avg_loss = running_loss / max(n_batches, 1)
+
+        # ===== 验证 =====
+        ema.apply_shadow()
+        val_metrics = evaluate_mil(model, val_loader, device)
+        ema.restore()
+
+        log_fn(f"\nEpoch {epoch+1}/{total_epochs} (lr={current_lr:.2e}, "
+               f"frame_w={current_frame_weight:.3f})")
+        log_fn(f"  训练 - Loss: {avg_loss:.4f}, BagAcc: {train_acc:.4f}")
+        log_fn(f"  验证 - Acc: {val_metrics['acc']:.4f}, F1: {val_metrics['f1']:.4f}, "
+               f"AUC: {val_metrics['auc_macro']:.4f}")
+        log_fn(f"  Recall: Normal={val_metrics['per_class_recall'][0]:.4f}, "
+               f"Simple={val_metrics['per_class_recall'][1]:.4f}, "
+               f"Complex={val_metrics['per_class_recall'][2]:.4f}")
+
+        if val_metrics['f1'] > best_f1:
+            best_f1 = val_metrics['f1']
+            ema.apply_shadow()
+            best_state = copy.deepcopy(model.state_dict())
+            ema.restore()
+            log_fn(f"  ✅ 新最佳 F1={best_f1:.4f}")
+            patience = 0
+        else:
+            patience += 1
+
+        if patience >= config['early_stopping_patience']:
+            log_fn(f"  🛑 Early stopping at epoch {epoch+1}")
+            break
+
+    if best_state is not None:
+        model.load_state_dict(best_state)
+    return best_f1
+
+
+@torch.no_grad()
+def evaluate_mil(model, dataloader, device, return_attention=False):
+    """MIL 评估"""
+    model.eval()
+    all_preds, all_labels, all_probs = [], [], []
+    all_patient_ids = []
+    all_attentions = {} if return_attention else None
+
+    for images_list, labels, patient_ids in tqdm(dataloader, desc='评估', mininterval=30.0):
+        for i in range(len(images_list)):
+            frames = images_list[i].to(device)
+            label = labels[i].item()
+
+            if return_attention:
+                bag_logits, _, attn_weights = model(frames, return_attention=True)
+                all_attentions[patient_ids[i]] = attn_weights.cpu().numpy().flatten()
+            else:
+                bag_logits, _ = model(frames)
+
+            probs = F.softmax(bag_logits, dim=1)
+            pred = torch.argmax(bag_logits, dim=1).item()
+
+            all_preds.append(pred)
+            all_labels.append(label)
+            all_probs.append(probs.cpu().numpy().flatten())
+            all_patient_ids.append(patient_ids[i])
+
+    all_labels = np.array(all_labels)
+    all_preds = np.array(all_preds)
+    all_probs = np.array(all_probs)
+
+    acc = accuracy_score(all_labels, all_preds)
+    precision, recall, f1, _ = precision_recall_fscore_support(
+        all_labels, all_preds, average='macro', zero_division=0)
+    cm = confusion_matrix(all_labels, all_preds, labels=[0, 1, 2])
+    per_class_recall = cm.diagonal() / (cm.sum(axis=1) + 1e-8)
+    per_class_precision = cm.diagonal() / (cm.sum(axis=0) + 1e-8)
+
+    specificities = []
+    for c in range(3):
+        tp = cm[c, c]; fn = cm[c].sum() - tp
+        fp = cm[:, c].sum() - tp; tn = cm.sum() - tp - fn - fp
+        specificities.append(tn / (tn + fp + 1e-8))
+
+    try:
+        auc = roc_auc_score(all_labels, all_probs, multi_class='ovr', average='macro')
+        auc_per = [roc_auc_score((all_labels == c).astype(int), all_probs[:, c]) for c in range(3)]
+    except:
+        auc = 0.0; auc_per = [0.0, 0.0, 0.0]
+
+    results = {
+        'acc': acc, 'precision': precision, 'recall': recall, 'f1': f1,
+        'auc_macro': auc, 'auc_per_class': auc_per,
+        'confusion_matrix': cm,
+        'per_class_recall': per_class_recall,
+        'per_class_precision': per_class_precision,
+        'specificities': np.array(specificities),
+        'all_labels': all_labels, 'all_preds': all_preds, 'all_probs': all_probs,
+        'all_patient_ids': all_patient_ids,
+    }
+
+    if return_attention:
+        results['attentions'] = all_attentions
+
+    return results
+
+
+@torch.no_grad()
+def evaluate_mil_tta(model, dataset, device, n_runs=5):
+    """MIL TTA: 多次前向 (训练增强采样不同帧子集)"""
+    model.eval()
+
+    all_results = []
+    run_labels = []
+    run_pids = []
+
+    for run in range(n_runs):
+        loader = DataLoader(dataset, batch_size=1, shuffle=False,
+                            collate_fn=mil_collate_fn, num_workers=0)
+        run_probs = []
+        if run == 0:
+            run_labels = []
+            run_pids = []
+
+        for images_list, labels, patient_ids in loader:
+            frames = images_list[0].to(device)
+            bag_logits, _ = model(frames)
+            probs = F.softmax(bag_logits, dim=1).cpu().numpy().flatten()
+            run_probs.append(probs)
+            if run == 0:
+                run_labels.append(labels[0].item())
+                run_pids.append(patient_ids[0])
+
+        all_results.append(np.array(run_probs))
+
+    # 平均多次结果
+    avg_probs = np.mean(all_results, axis=0)
+    all_labels = np.array(run_labels)
+    all_preds = np.argmax(avg_probs, axis=1)
+
+    acc = accuracy_score(all_labels, all_preds)
+    precision, recall, f1, _ = precision_recall_fscore_support(
+        all_labels, all_preds, average='macro', zero_division=0)
+    cm = confusion_matrix(all_labels, all_preds, labels=[0, 1, 2])
+    per_class_recall = cm.diagonal() / (cm.sum(axis=1) + 1e-8)
+    per_class_precision = cm.diagonal() / (cm.sum(axis=0) + 1e-8)
+
+    specificities = []
+    for c in range(3):
+        tp = cm[c, c]; fn = cm[c].sum() - tp
+        fp = cm[:, c].sum() - tp; tn = cm.sum() - tp - fn - fp
+        specificities.append(tn / (tn + fp + 1e-8))
+
+    try:
+        auc = roc_auc_score(all_labels, avg_probs, multi_class='ovr', average='macro')
+        auc_per = [roc_auc_score((all_labels == c).astype(int), avg_probs[:, c]) for c in range(3)]
+    except:
+        auc = 0.0; auc_per = [0.0, 0.0, 0.0]
+
+    return {
+        'acc': acc, 'precision': precision, 'recall': recall, 'f1': f1,
+        'auc_macro': auc, 'auc_per_class': auc_per,
+        'confusion_matrix': cm,
+        'per_class_recall': per_class_recall,
+        'per_class_precision': per_class_precision,
+        'specificities': np.array(specificities),
+        'all_labels': all_labels, 'all_preds': all_preds, 'all_probs': avg_probs,
+        'all_patient_ids': run_pids,
+    }
+
+
+# ============================================================================
+# 第七部分: 打印
+# ============================================================================
+
+def print_metrics(metrics, title, log_fn):
+    class_names = ['Normal', 'Simple', 'Complex']
+    log_fn(f"\n{'='*80}")
+    log_fn(f"📊 {title}")
+    log_fn(f"{'='*80}")
+    log_fn(f"  病人级 Accuracy:     {metrics['acc']:.4f} ({metrics['acc']*100:.2f}%)")
+    log_fn(f"  病人级 Macro F1:     {metrics['f1']:.4f}")
+    log_fn(f"  病人级 Macro AUC:    {metrics['auc_macro']:.4f}")
+    log_fn(f"  病人级 Macro Prec:   {metrics['precision']:.4f}")
+    log_fn(f"  病人级 Macro Recall: {metrics['recall']:.4f}")
+
+    log_fn(f"\n  📈 每类指标:")
+    log_fn(f"  {'类别':<16} {'Recall':<16} {'Precision':<16} {'Specificity':<16} {'AUC':<10}")
+    log_fn(f"  {'-'*74}")
+    for i, name in enumerate(class_names):
+        log_fn(f"  {name:<16} "
+               f"{metrics['per_class_recall'][i]:.4f} ({metrics['per_class_recall'][i]*100:.1f}%)   "
+               f"{metrics['per_class_precision'][i]:.4f} ({metrics['per_class_precision'][i]*100:.1f}%)   "
+               f"{metrics['specificities'][i]:.4f} ({metrics['specificities'][i]*100:.1f}%)   "
+               f"{metrics['auc_per_class'][i]:.4f}")
+
+    log_fn(f"\n  🔢 混淆矩阵:")
+    cm = np.array(metrics['confusion_matrix']) if not isinstance(metrics['confusion_matrix'], np.ndarray) else metrics['confusion_matrix']
+    header = "  " + " " * 18 + "".join([f"{'预测'+n:<14}" for n in class_names])
+    log_fn(header)
+    for i, name in enumerate(class_names):
+        row = f"  {'真实'+name:<18}" + "".join([f"{int(cm[i,j]):<14d}" for j in range(3)])
+        log_fn(row)
+
+    log_fn(f"\n  📏 距离80%目标:")
+    for i, name in enumerate(class_names):
+        r = float(metrics['per_class_recall'][i])
+        gap = 0.80 - r
+        status = "✅" if gap <= 0 else f"❌ 差{gap*100:.1f}%"
+        log_fn(f"  {name} Recall: {r*100:.1f}% ({status})")
+
+
+# ============================================================================
+# 第八部分: 主函数
+# ============================================================================
+
+def main():
+    timestamp = time.strftime('%Y%m%d_%H%M%S')
+
+    config = {
+        'data_dir': 'datasets/heart_split',
+        'img_size': 448,
+        'num_workers': 0,       # 改为 0 避免多进程死锁
+        'max_frames': 40,       # 每病人最多使用 40 帧
+
+        'batch_size': 4,        # MIL batch = 病人数, 内存限制
+        'base_lr': 1e-4,        # MIL 头部学习率更高
+        'warmup_epochs': 5,
+        'num_epochs': 100,
+
+        'weight_decay': 0.01,
+        'label_smoothing': 0.05,
+
+        'focal_gamma': 1.5,
+        'class_weights': [1.0, 1.5, 1.5],  # Simple 和 Complex 均衡提升
+
+        'frame_loss_weight': 0.3,    # 帧级辅助损失权重 (逐渐衰减)
+        'feature_dim': 512,
+        'dropout_rate': 0.5,
+        'freeze_backbone_stages': 2,  # 冻结 conv1+layer1+layer2
+
+        'ema_decay': 0.999,
+        'early_stopping_patience': 25,
+
+        'save_dir': f'checkpoints/heart_3class_v10_mil_{timestamp}',
+        'device': 'cuda' if torch.cuda.is_available() else 'cpu',
+    }
+
+    os.makedirs(config['save_dir'], exist_ok=True)
+    log_file = f"train_log_3class_v10_mil_{timestamp}.log"
+
+    def log_print(msg):
+        print(msg, flush=True)
+        with open(log_file, 'a', encoding='utf-8') as f:
+            f.write(msg + '\n')
+
+    log_print("=" * 80)
+    log_print("🏆 三分类 V10 — 多实例学习 (MIL) 病人级分类")
+    log_print("=" * 80)
+    log_print(f"时间: {time.strftime('%Y-%m-%d %H:%M:%S')}")
+    log_print(f"设备: {config['device']}")
+    log_print("")
+    log_print("🔬 V10 MIL 策略:")
+    log_print("  ✅ 直接病人级分类，不再逐帧分类后平均")
+    log_print("  ✅ Gated Attention 自动学习关键帧")
+    log_print("  ✅ 帧级辅助损失 (逐渐衰减)")
+    log_print("  ✅ ImageNet V2 预训练 + CBAM")
+    log_print("  ✅ 冻结 backbone 早期层 (conv1+layer1+layer2)")
+    log_print("  🔧 LayerNorm 替代 BatchNorm1d (修复 batch=1 崩溃)")
+    log_print("  🔧 num_workers=0 (避免多进程死锁)")
+    log_print("")
+    log_print("⚙️ 配置:")
+    for k, v in config.items():
+        log_print(f"  {k}: {v}")
+    log_print("=" * 80)
+
+    device = torch.device(config['device'])
+
+    # ========== 数据 ==========
+    log_print("\n📂 加载数据...")
+    log_print("  训练集:")
+    train_dataset = PatientBagDataset(
+        os.path.join(config['data_dir'], 'train'),
+        transform=get_transforms(config['img_size'], is_train=True),
+        max_frames=config['max_frames'])
+
+    log_print("  验证集:")
+    val_dataset = PatientBagDataset(
+        os.path.join(config['data_dir'], 'val'),
+        transform=get_transforms(config['img_size'], is_train=False),
+        max_frames=config['max_frames'])
+
+    log_print("  测试集:")
+    test_dataset = PatientBagDataset(
+        os.path.join(config['data_dir'], 'test'),
+        transform=get_transforms(config['img_size'], is_train=False),
+        max_frames=config['max_frames'])
+
+    train_loader = DataLoader(train_dataset, batch_size=config['batch_size'],
+                               shuffle=True, num_workers=config['num_workers'],
+                               pin_memory=True, collate_fn=mil_collate_fn,
+                               drop_last=True)
+    val_loader = DataLoader(val_dataset, batch_size=1, shuffle=False,
+                             num_workers=config['num_workers'],
+                             pin_memory=True, collate_fn=mil_collate_fn)
+    test_loader = DataLoader(test_dataset, batch_size=1, shuffle=False,
+                              num_workers=config['num_workers'],
+                              pin_memory=True, collate_fn=mil_collate_fn)
+
+    # ========== 模型 ==========
+    log_print("\n📦 构建 MIL 模型...")
+    model = MILModel(
+        num_classes=3,
+        feature_dim=config['feature_dim'],
+        dropout_rate=config['dropout_rate'],
+        freeze_backbone_stages=config['freeze_backbone_stages']
+    ).to(device)
+
+    total_params = sum(p.numel() for p in model.parameters())
+    trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    log_print(f"  总参数: {total_params:,}")
+    log_print(f"  可训练: {trainable_params:,} ({100*trainable_params/total_params:.1f}%)")
+
+    # ========== 训练 ==========
+    log_print("\n" + "=" * 80)
+    log_print("开始 MIL 训练...")
+    log_print("=" * 80)
+
+    best_f1 = train_mil(model, train_loader, val_loader, config, device, log_print)
+
+    # ========== 测试 ==========
+    log_print("\n" + "🏆" * 40)
+    log_print("测试结果")
+    log_print("🏆" * 40)
+
+    test_metrics = evaluate_mil(model, test_loader, device, return_attention=True)
+    print_metrics(test_metrics, "测试结果 (病人级, MIL)", log_print)
+
+    # 打印注意力分析
+    if 'attentions' in test_metrics:
+        log_print("\n  🔍 注意力分析 (每类 top-3 最关注帧的比例):")
+        for pid in list(test_metrics['all_patient_ids'])[:6]:
+            attn = test_metrics['attentions'].get(pid, None)
+            if attn is not None:
+                top3_idx = np.argsort(attn)[-3:]
+                top3_weight = attn[top3_idx].sum()
+                log_print(f"    {pid}: {len(attn)} 帧, Top-3 权重: {top3_weight:.3f}")
+
+    # ========== 保存 ==========
+    torch.save({
+        'model_state_dict': model.state_dict(),
+        'best_f1': best_f1,
+        'config': config,
+    }, os.path.join(config['save_dir'], 'best_model.pth'))
+
+    final_results = {
+        'version': 'v10_mil',
+        'baseline': 'V8 patient-level (F1=0.722)',
+        'accuracy': float(test_metrics['acc']),
+        'f1_macro': float(test_metrics['f1']),
+        'auc_macro': float(test_metrics['auc_macro']),
+        'per_class_recall': [float(x) for x in test_metrics['per_class_recall']],
+        'confusion_matrix': test_metrics['confusion_matrix'].tolist()
+            if isinstance(test_metrics['confusion_matrix'], np.ndarray)
+            else test_metrics['confusion_matrix'],
+    }
+    with open(os.path.join(config['save_dir'], 'test_results.json'), 'w') as f:
+        json.dump(final_results, f, indent=4)
+
+    log_print("\n" + "=" * 80)
+    log_print("✅ V10 MIL 实验完成!")
+    log_print(f"  V8 病人级基线: F1=0.722, Normal=82.2%, Simple=55.9%, Complex=81.0%")
+    log_print(f"  V10 MIL 结果:  F1={test_metrics['f1']:.4f}")
+    log_print(f"    Normal:  {test_metrics['per_class_recall'][0]*100:.1f}%")
+    log_print(f"    Simple:  {test_metrics['per_class_recall'][1]*100:.1f}%")
+    log_print(f"    Complex: {test_metrics['per_class_recall'][2]*100:.1f}%")
+    f1_diff = test_metrics['f1'] - 0.722
+    log_print(f"  改进: {'📈' if f1_diff > 0 else '📉'} F1 {f1_diff:+.4f}")
+    log_print("=" * 80)
+
+
+if __name__ == '__main__':
+    main()

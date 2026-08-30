@@ -1,0 +1,5 @@
+nohup: ignoring input
+  File "/home/guozhong/mydirectory/USFM-master/train_heart_sci_level.py", line 1
+    nohup: ignoring input
+                    ^^^^^
+SyntaxError: invalid syntax
