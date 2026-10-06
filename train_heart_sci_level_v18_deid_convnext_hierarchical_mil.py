@@ -58,7 +58,7 @@ CLASS_NAMES = ("Normal", "Simple", "Complex")
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
-SCRIPT_VERSION = "18.0.0"
+SCRIPT_VERSION = "18.0.1"
 
 
 @dataclass(frozen=True)
@@ -152,6 +152,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--wandb_tags", nargs="*", default=[])
     parser.add_argument("--wandb_notes", default=None)
     parser.add_argument("--wandb_watch", action="store_true")
+    parser.add_argument(
+        "--wandb_log_artifacts",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Upload small, non-sensitive result files to W&B as an artifact.",
+    )
+    parser.add_argument(
+        "--wandb_log_model",
+        action="store_true",
+        help="Also upload selected checkpoint files; disabled by default because they are large.",
+    )
     args = parser.parse_args()
 
     profile_defaults = {
@@ -354,6 +365,53 @@ def init_wandb_aggregate(args, run_dir: Path, records_by_split: dict, job_type: 
     except TypeError:
         run.save(str(Path(__file__).resolve()))
     return run
+
+
+def log_wandb_result_artifact(
+    args,
+    run,
+    run_dir: Path,
+    artifact_name: str,
+    files: Iterable[Path],
+    description: str,
+) -> None:
+    """Upload reproducibility reports while excluding images and predictions."""
+    if run is None or not args.wandb_log_artifacts:
+        return
+    wandb = load_wandb(args)
+    if wandb is None:
+        return
+    artifact = wandb.Artifact(
+        artifact_name,
+        type="results",
+        description=description,
+        metadata={
+            "script_version": SCRIPT_VERSION,
+            "profile": args.profile,
+            "mode": args.mode,
+            "img_size": args.img_size,
+            "contains_patient_images": False,
+            "contains_prediction_npz": False,
+        },
+    )
+    added = 0
+    for file_path in files:
+        path = Path(file_path)
+        if not path.is_file():
+            continue
+        try:
+            artifact_path = path.relative_to(run_dir)
+        except ValueError:
+            artifact_path = Path(path.name)
+        artifact.add_file(str(path), name=str(artifact_path))
+        added += 1
+    if added == 0:
+        return
+    run.log_artifact(artifact, aliases=["latest"])
+    print(
+        f"W&B result artifact queued: {artifact_name} ({added} files)",
+        flush=True,
+    )
 
 
 def wandb_epoch_payload(row: dict) -> dict:
@@ -1767,6 +1825,18 @@ def train_seed(records_by_split, args, seed, run_dir: Path, device):
         wandb_run.summary["best_frame_macro_f1"] = float(best_frame_f1)
         if history:
             wandb_run.log(wandb_epoch_payload(history[-1]), step=history[-1]["epoch"])
+        result_files = [history_path]
+        if args.wandb_log_model:
+            result_files.append(best_path)
+        log_wandb_result_artifact(
+            args,
+            wandb_run,
+            run_dir,
+            f"v18-seed-{seed}-results",
+            result_files,
+            "V18 per-seed training curve and validation-selected result files; "
+            "no patient images or prediction arrays.",
+        )
         wandb_run.finish()
     if device.type == "cuda":
         torch.cuda.empty_cache()
@@ -2034,6 +2104,24 @@ def main() -> None:
                     )
                 )
                 aggregate_run.log(payload)
+            history_files = [
+                run_dir / f"seed_{seed}" / "history.csv" for seed, _ in trained
+            ]
+            log_wandb_result_artifact(
+                args,
+                aggregate_run,
+                run_dir,
+                "v18-development-results",
+                [
+                    run_dir / "development_validation_only_report.json",
+                    config_path,
+                    run_dir / "data_split_audit.json",
+                    run_dir / "runtime_provenance.json",
+                    *history_files,
+                ],
+                "V18 development-only validation report, audit files, and training "
+                "curves; internal test remains locked.",
+            )
             aggregate_run.finish()
         print("Development run complete; test split remains locked.", flush=True)
         return
@@ -2147,6 +2235,34 @@ def main() -> None:
         aggregate_run.summary["test/ensemble_macro_f1"] = ensemble_metrics["macro_f1"]
         aggregate_run.summary["test/ensemble_macro_auc"] = ensemble_metrics["macro_auc"]
         aggregate_run.summary["test/ensemble_accuracy"] = ensemble_metrics["accuracy"]
+        result_files = [
+            run_dir / "final_report.json",
+            test_status_path,
+            config_path,
+            run_dir / "data_split_audit.json",
+            run_dir / "runtime_provenance.json",
+        ]
+        result_files.extend(
+            run_dir / f"test_metrics_seed_{seed}.json" for seed in args.seeds
+        )
+        result_files.extend(
+            run_dir / f"bootstrap_ci_seed_{seed}.json" for seed in args.seeds
+        )
+        result_files.extend(
+            run_dir / f"seed_{seed}" / "history.csv" for seed in args.seeds
+        )
+        if (run_dir / "exact_duplicate_audit.json").is_file():
+            result_files.append(run_dir / "exact_duplicate_audit.json")
+        log_wandb_result_artifact(
+            args,
+            aggregate_run,
+            run_dir,
+            "v18-final-results",
+            result_files,
+            "V18 final locked internal-test report, per-seed metrics, bootstrap "
+            "confidence intervals, audits, and training curves; no images or "
+            "patient-level prediction arrays.",
+        )
         aggregate_run.finish()
     print(f"Final report: {run_dir / 'final_report.json'}", flush=True)
 

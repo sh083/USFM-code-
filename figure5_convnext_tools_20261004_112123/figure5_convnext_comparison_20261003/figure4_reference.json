@@ -1,0 +1,49 @@
+{
+  "protocol_sha256": "214e19032fb993933fb2d6071f4ff8945f571494f0fe00493c91ebb4f410acf4",
+  "split": "test",
+  "prediction_hashes": {
+    "full/42": "176ca5f5beab48da88fdbd2207696351f5f3995aa3048585f2ca1b09ea58a2cd",
+    "full/123": "8a1c4c297e7e1d99f12fa46a42369b3cf6e7cf1a11cf1070a1aa8f7b5260272f",
+    "full/2026": "25432eee2f90a044680d5236235b3b837264f6a555ed02c3e1fedf84766e8cb7",
+    "no_cbam/42": "105943887389f52f41036c95ee71df5e0ac72899853c3d05d324ef504bda1cbc",
+    "no_cbam/123": "e93cc26df63172d8393d2b6b3316344fda3ada830e44718bbda44e48dd68ebab",
+    "no_cbam/2026": "a6d5e52307085970ad5574eab52fc7944f1995325dc8c615d75c07b77468b99b",
+    "no_hierarchy/42": "5ba2a602ae21fcbd04553fabfd54edbcc3e0c783fa0e4aa98ee8a7c45e1af0a6",
+    "no_hierarchy/123": "83b843b96cebed2bd1428fbd9baf288cd570bdf0e30fd8d499ca38ff20cfc9b0",
+    "no_hierarchy/2026": "d69f25c47e53e781478976c10d20c921d659c49fb64c77c218cc85c70aa2ff7c",
+    "no_js/42": "eb9001df62657b60341c5bae88009bd9e09099964de21cd10d48588c9fc81b7f",
+    "no_js/123": "2e28faec7c4ff07d5d040d74c169f72a3f9ed2b36170af4a2ee0a65b66773c9d",
+    "no_js/2026": "c272edab7524951f0ac689a3b28a4fe1994d0b1e1ea31571ad6bf3150aebd07a",
+    "ce_control/42": "c9697f4ba7c9d526d7c11c72203e654abf9b23843586bba03c8c635832597fb4",
+    "ce_control/123": "d6707fd44488a7a3dd3cfc881886a35e1b1089e21cf2f595a1b0dd46da36fef1",
+    "ce_control/2026": "0170b1d9ce9e3dcde64a1b6192c1f2c422dcdf0c9b7ea3d7464e0d4ba6c829d4",
+    "convnext_baseline/42": "54e5e792a040792776f287f85608051da86505ff01fcf54376a42c99a447b9c9",
+    "convnext_baseline/123": "e60ffd83936b7c3443c7e8ef2913d62c294503c384fd7f84ba6d2b61c1be70fa",
+    "convnext_baseline/2026": "b53bcf7161aafdda9aece621f61a26e2cb57c900a6d56bbba16eba03188c7cc0",
+    "resnet50_baseline/42": "ab278051bfb113ff5f6bf68ad07959168f3d09f27eff710fc24623e8fb8f3c5a",
+    "resnet50_baseline/123": "6fd8da0da956ab54df3eaa3b1aa88e6c62ed0e4c39fd1797fdd048e2cf0e28c0",
+    "resnet50_baseline/2026": "41c879b0de3e06f0745f1d02d13359470faf47cf809031371f4a26c461e5629d",
+    "swin_t_baseline/42": "dcf04e22e95cf25add54846c31b82e3f3def0edbe1327eaf716c0fe731401b90",
+    "swin_t_baseline/123": "64c152172b802dc9aa3f0c124c4af1c290bfd9835f52593acf54d9af0b851e8c",
+    "swin_t_baseline/2026": "da69949ad0c659f05329ea95019bed412023bfb9f170d674a299d29d5acc2167"
+  },
+  "n_patients": 369,
+  "class_counts": [
+    132,
+    111,
+    126
+  ],
+  "seeds": [
+    42,
+    123,
+    2026
+  ],
+  "estimand": "mean per-seed metric difference on identical patients; not ensemble",
+  "bootstrap": "patient-stratified paired bootstrap conditional on fixed trained seeds",
+  "replicates": 5000,
+  "bootstrap_seed": 3407,
+  "confidence": "95% percentile pointwise; Bonferroni-adjusted percentile family intervals",
+  "uncertainty_limit": "Conditional on fixed trained seeds and observed class counts; not a population training-seed CI",
+  "selection_split": "val",
+  "internal_test_previously_seen": true
+}

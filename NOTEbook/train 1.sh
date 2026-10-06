@@ -603,3 +603,181 @@ checkpoints/heart_3class_v12_deid_full_fan_v4_clean_scratch_20260723_100204 \
 2>&1 | tee train_v12_deid_clean_resume_20260730.log
 
 /home/guozhong/mydirectory/USFM-master/train_log_3class_v12_deid_full_fan_v4_clean_scratch_resume_20260730_232322.log
+
+#45.进行v12repo的训练在0
+
+/home/guozhong/mydirectory/USFM-master/train_v12_repro_deid_seed42_bs3_wandb.log
+
+#46.进行v18的训练在1
+CUDA_VISIBLE_DEVICES=1 \
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+/home/guozhong/miniconda3/envs/USFM/bin/python -u \
+train_heart_sci_level_v18_deid_convnext_hierarchical_mil.py \
+  --profile paper_v18 \
+  --mode frame \
+  --seeds 42 \
+  --img_size 448 \
+  --workers 4 \
+  --data_dir /home/guozhong/mydirectory/USFM-master/datasets/heart_split_2_deidentified_top_only_2d_color_refined_v2 \
+  --run_dir checkpoints/heart_3class_v18_refined_v2_frame448_gpu1_seed42 \
+  --wandb_mode online \
+  --wandb_project fetal-echo-3class \
+  --wandb_group v18_refined_v2_frame448 \
+  --wandb_log_artifacts \
+  2>&1 | tee train_v18_refined_v2_frame448_gpu1_seed42.log
+
+
+
+  #48.数据重新划分后进行v18.1的训练
+  cd /home/guozhong/mydirectory/USFM-master
+
+CUDA_VISIBLE_DEVICES=1 \
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+/home/guozhong/miniconda3/envs/USFM/bin/python -u \
+train_heart_sci_level_v18_1_deid_convnext_hierarchical_mil.py \
+  --profile paper_v18_1 \
+  --data_dir /home/guozhong/mydirectory/USFM-master/datasets/heart_split_2_patient_grouped_clean_top_only_v1 \
+  --mode frame \
+  --seeds 42 \
+  --workers 4 \
+  --run_dir checkpoints/heart_3class_v18_1_patient_grouped_clean_seed42 \
+  --wandb_mode online \
+  --wandb_entity sh2002083-zhengzhou-university \
+  --wandb_group v18_1_patient_grouped_clean \
+  2>&1 | tee train_v18_1_patient_grouped_clean_seed42.log
+
+  #49.进行三种子的训练在1
+cd /home/guozhong/mydirectory/USFM-master
+
+CUDA_VISIBLE_DEVICES=1 nohup python3 -u \
+train_heart_sci_level_v18_1_deid_convnext_hierarchical_mil.py \
+--profile paper_v18_1 \
+--data_dir /home/guozhong/mydirectory/USFM-master/datasets/heart_split_2_patient_grouped_clean_top_only_v1 \
+--mode frame \
+--seeds 123 2026 \
+--run_dir checkpoints/heart_3class_v18_1_patient_grouped_clean_seeds123_2026 \
+--wandb_mode online \
+2>&1 | tee train_v18_1_patient_grouped_clean_seeds123_2026.log
+
+#50.进行v18.2的训练在0
+/home/guozhong/mydirectory/USFM-master/train_heart_sci_level_v18_2_deid_convnext_hierarchical_mil.py
+set -o pipefail
+
+CUDA_VISIBLE_DEVICES=0 \
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+/home/guozhong/miniconda3/envs/USFM/bin/python -u \
+train_heart_sci_level_v18_2_deid_convnext_hierarchical_mil.py \
+--profile paper_v18_2 \
+--mode frame \
+--architecture cbam \
+--img_size 448 \
+--seeds 42 \
+--data_dir /home/guozhong/mydirectory/USFM-master/datasets/heart_split_2_patient_grouped_clean_top_only_v1 \
+--run_dir checkpoints/heart_3class_v18_2_patient_grouped_clean_frame448_gpu0_seed42 \
+--workers 4 \
+--wandb_mode online \
+--wandb_project fetal-echo-3class \
+--wandb_entity sh2002083-zhengzhou-university \
+--wandb_group v18_2_patient_grouped_clean_frame448 \
+--wandb_tags v18.2 grouped_clean frame448 seed42 \
+--wandb_log_artifacts \
+2>&1 | tee train_v18_2_patient_grouped_clean_frame448_gpu0_seed42.log
+
+
+#v18.4重训用数据改善后调试run_name="heart_v18_4_frame448_focal_seed42_retrain_$(date +%Y%m%d_%H%M%S)"
+set -o pipefail
+
+CUDA_VISIBLE_DEVICES=0 \
+/home/guozhong/miniconda3/envs/USFM/bin/python -u \
+train_heart_sci_level_v18_4_frame_generalization.py \
+  --profile paper_v18_2 \
+  --mode frame \
+  --architecture cbam \
+  --img_size 448 \
+  --data_dir "/home/guozhong/mydirectory/USFM-master/datasets/heart_split_2_patient_grouped_clean_top_only_v1" \
+  --loss_type focal \
+  --focal_gamma 1 \
+  --label_smoothing 0.05 \
+  --class_weights 1 1.05 1.05 \
+  --frames_per_patient_epoch 8 \
+  --batch_size 2 \
+  --eval_batch_size 4 \
+  --grad_accum 4 \
+  --workers 4 \
+  --encoder_lr 0.00001 \
+  --head_lr 0.0001 \
+  --weight_decay 0.0001 \
+  --ema_decay 0.999 \
+  --hierarchical_weight 0.2 \
+  --hierarchical_consistency_weight 0.05 \
+  --complexity_class_weights 1 1.1 \
+  --hierarchical_fusion_weight 0.25 \
+  --validation_fusion_weights 0 0.1 0.25 0.5 \
+  --epochs 100 \
+  --patience 18 \
+  --seeds 42 \
+  --run_dir "checkpoints/$run_name" \
+  --wandb_mode online \
+  --wandb_project fetal-echo-3class \
+  --wandb_entity sh2002083-zhengzhou-university \
+  --wandb_group v18_4_frame_retrain \
+  2>&1 | tee "train_${run_name}.log"
+
+  #52.多种子v18.4训练
+cd /home/guozhong/mydirectory/USFM-master
+
+nohup bash run_core_experiments.sh \
+  > "core_experiments_$(date +%Y%m%d_%H%M%S).log" \
+  2>&1 < /dev/null &
+
+echo $!
+
+
+
+  #53.三种集训练
+  cd /home/guozhong/mydirectory/USFM-master
+
+EVAL_RUN=/home/guozhong/mydirectory/USFM-master/checkpoints/heart_v18_4_frame448_focal_seed42_retrain_20260912_223420
+EVAL_OUT="$EVAL_RUN/eval_train_val_$(date +%Y%m%d_%H%M%S)"
+
+CUDA_VISIBLE_DEVICES=2 nohup \
+  /home/guozhong/miniconda3/envs/USFM/bin/python -u \
+  evaluate_heart_three_splits.py \
+  --run-dir "$EVAL_RUN" \
+  --output-dir "$EVAL_OUT" \
+  --bootstrap-repeats 2000 \
+  --workers 4 \
+  --wandb-mode online \
+  > "${EVAL_OUT}.log" 2>&1 < /dev/null &
+
+echo $!
+
+#5418.4的figure4补充实验
+启动gou0
+CUDA_VISIBLE_DEVICES=0 nohup \
+  "$PYTHON" train_heart_sci_level_v18_4_ablation.py train \
+  --suite "$SUITE" \
+  --methods full no_hierarchy ce_control resnet50_baseline \
+  --seeds 42 123 2026 \
+  --device cuda \
+  --resume \
+  > /home/guozhong/mydirectory/USFM-master/logs/heart_v18_4_figure4_20260925_235249_gpu0.log \
+  2>&1 < /dev/null &
+
+echo "GPU0 PID=$!"
+
+启动gpu2
+CUDA_VISIBLE_DEVICES=2 nohup \
+  "$PYTHON" train_heart_sci_level_v18_4_ablation.py train \
+  --suite "$SUITE" \
+  --methods no_cbam no_js convnext_baseline swin_t_baseline \
+  --seeds 42 123 2026 \
+  --device cuda \
+  --resume \
+  > /home/guozhong/mydirectory/USFM-master/logs/heart_v18_4_figure4_20260925_235249_gpu2.log \
+  2>&1 < /dev/null &
+
+echo "GPU2 PID=$!"
+
+日志 tail -f /home/guozhong/mydirectory/USFM-master/logs/heart_v18_4_figure4_20260925_235249_gpu0.log
+    tail -f /home/guozhong/mydirectory/USFM-master/logs/heart_v18_4_figure4_20260925_235249_gpu2.log

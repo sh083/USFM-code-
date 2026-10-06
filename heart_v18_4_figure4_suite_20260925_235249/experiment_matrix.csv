@@ -1,0 +1,9 @@
+method,backbone,cbam,hierarchy,js_weight,main_loss,head,seeds,n_runs
+full,ConvNeXt-B,yes,yes,0.05,Focal gamma1,original shared MLP,42|123|2026,3
+no_cbam,ConvNeXt-B,no,yes,0.05,Focal gamma1,original shared MLP,42|123|2026,3
+no_hierarchy,ConvNeXt-B,yes,no,0,Focal gamma1,original shared MLP,42|123|2026,3
+no_js,ConvNeXt-B,yes,yes,0,Focal gamma1,original shared MLP,42|123|2026,3
+ce_control,ConvNeXt-B,yes,yes,0.05,CE gamma0,original shared MLP,42|123|2026,3
+convnext_baseline,ConvNeXt-B,no,no,0,CE gamma0,standard linear,42|123|2026,3
+resnet50_baseline,ResNet-50,no,no,0,CE gamma0,standard linear,42|123|2026,3
+swin_t_baseline,Swin-T,no,no,0,CE gamma0,standard linear,42|123|2026,3

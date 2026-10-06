@@ -1,0 +1,34 @@
+{
+  "declared_date": "2026-10-02",
+  "timezone": "Asia/Shanghai",
+  "timing": "Post-hoc sensitivity analysis rules fixed before this analysis; not study-start preregistration",
+  "model": "full",
+  "seeds": [
+    42,
+    123,
+    2026
+  ],
+  "fusion_weights": {
+    "42": 0.1,
+    "123": 0.1,
+    "2026": 0.0
+  },
+  "n_patients": 369,
+  "class_counts": [
+    132,
+    111,
+    126
+  ],
+  "reference_protocol_sha256": "214e19032fb993933fb2d6071f4ff8945f571494f0fe00493c91ebb4f410acf4",
+  "reference_prediction_hashes": {
+    "42": "176ca5f5beab48da88fdbd2207696351f5f3995aa3048585f2ca1b09ea58a2cd",
+    "123": "8a1c4c297e7e1d99f12fa46a42369b3cf6e7cf1a11cf1070a1aa8f7b5260272f",
+    "2026": "25432eee2f90a044680d5236235b3b837264f6a555ed02c3e1fedf84766e8cb7"
+  },
+  "probability_atol": 1e-05,
+  "rtol": 0,
+  "prediction_mismatches_allowed": 0,
+  "aggregation": "Original FP32 frame arithmetic mean per branch then frozen linear fusion; also verify fused-frame mean",
+  "server_execution_status": "Pending; no real frame inference or reproduction executed from this session",
+  "exporter_sha256": "8a36a7b18b2ac45339d2e7361d55cc219ce438cafb0c742dfea719be948ea74e"
+}

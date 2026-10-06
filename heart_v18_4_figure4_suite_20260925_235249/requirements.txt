@@ -1,0 +1,10 @@
+# Keep the existing CUDA-compatible torch/torchvision installation on the server.
+# Tested locally: torch 2.6.0, torchvision 0.21.0 (CPU tests).
+# Original server pair: torch 2.4.x / torchvision 0.19.x.
+torch>=2.4,<2.7
+torchvision>=0.19,<0.22
+numpy>=1.26,<3
+scikit-learn>=1.4,<1.7
+Pillow>=10,<12
+matplotlib>=3.8,<3.11
+wandb>=0.19,<0.27

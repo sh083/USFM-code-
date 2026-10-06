@@ -1,0 +1,18 @@
+test_all_real_reference_metrics_and_identity (__main__.Checks) ... ok
+test_atomic_outputs_and_lock (__main__.Checks) ... ok
+test_cpu_export_and_reproduction_integration (__main__.Checks) ... Seed 42: 6/6 frames
+Seed 42: ALL-FRAME REPRODUCTION PASSED; 3 patients, zero prediction changes.
+Requested seeds finished; run verify to create the all-three-seed gate.
+Seed 42: ALL-FRAME REPRODUCTION PASSED; 3 patients, zero prediction changes.
+Requested seeds finished; run verify to create the all-three-seed gate.
+ok
+test_frame_membership_and_fusion_guard (__main__.Checks) ... ok
+test_manifest_escape_blocked (__main__.Checks) ... ok
+test_multi_frame_mean_not_vote (__main__.Checks) ... ok
+test_negative_changed_patient_label_and_order (__main__.Checks) ... ok
+test_negative_changed_probability (__main__.Checks) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.111s
+
+OK

@@ -1,0 +1,16 @@
+{
+  "README_运行说明.md": "495a4019b16e5010dd4a022875fc570008c014bd3b9ab365ce938d2f21ef8ed2",
+  "baseline_export.py": "702c61540574b7090caa1f89232a12e511bc194ccb97eb24e6efb9041a087255",
+  "comparison_core.py": "73d4936a58ea85025843071c70647198198921af2022bfb48a0cc34416f87a38",
+  "comparison_reference.json": "177d9315ec14ed29ad0eead18f5556539440de16979b96ef3bb89c80cc00e481",
+  "figure4_reference.json": "ef4cb4648beeca4b2fa994a121e4ea7b33f7fe08e494e8ae39af16b3feeac488",
+  "fixed_frame_selections_private.npz": "0a095d700328d2bc381c0cac4e144a1368fc32a608a391853ebc21c592620948",
+  "local_validation.json": "a273cfbc579d1a40c18e9ba78f96aae234e4f31e925f8d695703ad2c3a2aa59f",
+  "plot_comparison.py": "be8f9cf1bfb515625b6be449c03dea6acab48cd216a590cb6f59033b1696ded5",
+  "result_notebook.py": "16659e6d3c65a31886b6a6939dc4068769a7d67cec73b3b12e6fc2e2146805cf",
+  "run_comparison.py": "1731b05f96261ef9c5da7dd82b4cd0b9fe863f26bcf81cd674fa51d9e418d8c1",
+  "run_server.sh": "dce7c8be5115f6236338d831ee0a51c779fef28c6c3da1a3ab52a8ca38f9dcc1",
+  "test_comparison.py": "e0cbca72f5334778a4e3b09c98c2f750c9edeeadd4b61b795edf912b062dd16a",
+  "upload_and_start_from_mac.sh": "6e561181a4d7fb35157965aa78eeb221459065730ebd67376520a773adf5b2ef",
+  "同类文献与创新定位_20261003.md": "60135d27b4ee20801a9f277da9fb431a511116ff2b5599aed9941f29ef4b6c5a"
+}

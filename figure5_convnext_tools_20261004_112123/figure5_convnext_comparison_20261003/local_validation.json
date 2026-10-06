@@ -1,0 +1,18 @@
+{
+  "full_original_cache_verified": true,
+  "full_curve_reproduced": true,
+  "full_macro_f1": [
+    0.7929427938894413,
+    0.8332569455792308,
+    0.8593040420890918,
+    0.8782476940272314,
+    0.892337195366663,
+    0.9033180214749367
+  ],
+  "same_original_frame_draws": true,
+  "baseline_remote_inference_completed": false,
+  "remote_blocker": "SSH hostname resolution failed in current execution environment",
+  "numerical_unit_tests_passed": 4,
+  "synthetic_plot_notebook_smoke_passed": true,
+  "synthetic_plot_not_in_research_results": true
+}
